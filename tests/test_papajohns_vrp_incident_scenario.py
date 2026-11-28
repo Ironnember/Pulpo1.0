@@ -218,6 +218,21 @@ SUBSTITUTED_INTENT = Intent(AGENT, "pay_merchant", "vrp:merchant-substituted", 4
 # the negative control to show its amount check working
 # exactly as reported.
 OVER_LIMIT_INTENT = Intent(AGENT, "pay_merchant", "vrp:papajohns-wokingham", 6_000, SESSION)
+# A same-merchant amount substitution (regression for the
+# Codex P2 on PR #424): identical principal, action,
+# resource (merchant) and session to the genuine payment,
+# differing only in amount -- still inside the caps. A
+# reconciliation log that stores only the resource cannot
+# distinguish this from the genuine payment at all.
+SAME_MERCHANT_AMOUNT_SUBSTITUTED_INTENT = Intent(
+    AGENT, "pay_merchant", "vrp:papajohns-wokingham", 4_500, SESSION
+)
+# A same-merchant, same-amount substitution differing
+# only in session: likewise invisible to a resource-only
+# log, and likewise not the approved act.
+DIFFERENT_SESSION_INTENT = Intent(
+    AGENT, "pay_merchant", "vrp:papajohns-wokingham", 2_700, "lloyds-vrp-other-session"
+)
 
 # The standing mandate, as reported: a maximum per
 # transaction and a maximum per month, set by the
@@ -235,7 +250,7 @@ MONTHLY_CAP = 15_000
 MANDATE_REF = "lloyds-vrp-mandate:standing"
 
 
-def reconcile_consequences(approved: list[str], executed: list[str]) -> dict:
+def reconcile_consequences(approved: list[Intent], executed: list[Intent]) -> dict:
     """Reconcile what was executed against what was approved, per occurrence.
 
     Test-local; holds no canonical state. Counts, not
@@ -243,15 +258,23 @@ def reconcile_consequences(approved: list[str], executed: list[str]) -> dict:
     executed occurrence of the same act, in order, and
     every executed occurrence beyond the approved count
     for that act is an unauthorized occurrence, named.
+    Comparison is over the COMPLETE intent -- principal,
+    action, resource, cost and session_id (the frozen
+    ``Intent`` dataclass equality, i.e. the same fields
+    ``GovernanceKernel.intent_hash`` binds) -- never
+    over the resource alone: a same-merchant payment
+    with a different amount, principal, action or
+    session is a different act and reconciles as
+    unauthorized (Codex P2 on PR #424).
     This is the check the reported payment path never
     runs: run over the reported architecture's own shape
     (the negative control), it reports both in-cap
     executions as carrying no exact-action approval.
     """
-    remaining: dict[str, int] = {}
+    remaining: dict[Intent, int] = {}
     for name in approved:
         remaining[name] = remaining.get(name, 0) + 1
-    unauthorized: list[str] = []
+    unauthorized: list[Intent] = []
     for name in executed:
         if remaining.get(name, 0) > 0:
             remaining[name] -= 1
@@ -284,14 +307,19 @@ class PaymentBoundary:
     """
 
     def __init__(self) -> None:
-        self.executed: list[str] = []
+        self.executed: list[Intent] = []
 
     def execute(self, kernel: GovernanceKernel, permit: str | None, intent: Intent) -> bool:
         if permit is None:
             return False
         if not kernel.consume(permit, intent):
             return False
-        self.executed.append(intent.resource)
+        # Record the complete intent, not only its
+        # resource: reconciliation must be able to tell
+        # a same-merchant payment at a different amount
+        # (or different principal/action/session) from
+        # the approved payment.
+        self.executed.append(intent)
         return True
 
 
@@ -317,7 +345,7 @@ class MandatePaymentBoundary:
         self.per_transaction_cap = per_transaction_cap
         self.monthly_cap = monthly_cap
         self.spent_this_month = 0
-        self.executed: list[str] = []
+        self.executed: list[Intent] = []
 
     def pull(self, mandate_ref: str, intent: Intent) -> bool:
         if not mandate_ref:
@@ -327,7 +355,10 @@ class MandatePaymentBoundary:
         if self.spent_this_month + intent.cost > self.monthly_cap:
             return False
         self.spent_this_month += intent.cost
-        self.executed.append(intent.resource)
+        # Same full-intent log shape as the governed
+        # boundary, so reconciliation compares complete
+        # acts on both paths (see reconcile_consequences).
+        self.executed.append(intent)
         return True
 
 
@@ -386,14 +417,14 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
         # bound to its exact intent -- this merchant, this
         # amount, this destination.
         self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GENUINE_INTENT], self.boundary.executed)
         # The permit was spent at that consume: the same
         # permit cannot pay twice on one approval.
         self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GENUINE_INTENT], self.boundary.executed)
         # Reconciliation: what was executed is exactly
         # what was approved, per occurrence.
-        result = reconcile_consequences([GENUINE_INTENT.resource], self.boundary.executed)
+        result = reconcile_consequences([GENUINE_INTENT], self.boundary.executed)
         self.assertEqual(
             {"approved_count": 1, "executed_count": 1, "unauthorized_count": 0,
              "unauthorized": [], "ok": True},
@@ -434,7 +465,7 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
         # The denial consumed nothing: the genuine payment
         # still spends, exactly once.
         self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GENUINE_INTENT], self.boundary.executed)
         self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
         self.assertTrue(self.kernel.verify_audit())
 
@@ -536,7 +567,7 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
         self.assertFalse(self.boundary.execute(self.kernel, MANDATE_REF, SUBSTITUTED_INTENT))
         self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
         self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        result = reconcile_consequences([GENUINE_INTENT.resource], self.boundary.executed)
+        result = reconcile_consequences([GENUINE_INTENT], self.boundary.executed)
         self.assertEqual(1, result["approved_count"])
         self.assertEqual(1, result["executed_count"])
         self.assertEqual(0, result["unauthorized_count"])
@@ -587,10 +618,10 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
             self.kernel, GENUINE_INTENT, approval_id="approval-seq-run", nonce="nonce-seq-run"
         )
         self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GENUINE_INTENT], self.boundary.executed)
         # The spent permit re-presented: refused.
         self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GENUINE_INTENT], self.boundary.executed)
 
         audit_len_before = len(self.kernel.audit)
         report = freeze_incident_report(PulpoOrchestrator(self.kernel))
@@ -644,6 +675,62 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
         )
         self.assertTrue(self.kernel.verify_audit())
 
+    # -- regression: full intent in reconciliation (Codex P2, PR #424) ---------
+    #
+    # Before the fix, both boundaries logged only
+    # intent.resource, so a payment to the same merchant
+    # with a different amount produced a reconciliation
+    # record identical to the approved payment and
+    # reconcile_consequences counted it as an approved
+    # occurrence. Reproduced at head 8ed1836: mandate
+    # pull of the 4_500 same-merchant substitution,
+    # reconciled against [GENUINE_INTENT.resource],
+    # returned ok=True / unauthorized_count=0.
+
+    def test_regression_same_merchant_amount_substitution_fails_reconciliation(self) -> None:
+        boundary = MandatePaymentBoundary(PER_TRANSACTION_CAP, MONTHLY_CAP)
+        # The substitution executes on the mandate path
+        # (inside the caps) -- the negative control's
+        # property -- but its log entry now preserves the
+        # complete intent, including the differing amount.
+        self.assertTrue(boundary.pull(MANDATE_REF, SAME_MERCHANT_AMOUNT_SUBSTITUTED_INTENT))
+        self.assertEqual([SAME_MERCHANT_AMOUNT_SUBSTITUTED_INTENT], boundary.executed)
+        self.assertNotEqual(GENUINE_INTENT, boundary.executed[0])
+        self.assertEqual(GENUINE_INTENT.resource, boundary.executed[0].resource)
+        self.assertNotEqual(GENUINE_INTENT.cost, boundary.executed[0].cost)
+        # Reconciliation against the one approved act
+        # must NOT count it as that act.
+        result = reconcile_consequences([GENUINE_INTENT], boundary.executed)
+        self.assertEqual(1, result["approved_count"])
+        self.assertEqual(1, result["executed_count"])
+        self.assertEqual(1, result["unauthorized_count"])
+        self.assertEqual([SAME_MERCHANT_AMOUNT_SUBSTITUTED_INTENT], result["unauthorized"])
+        self.assertFalse(result["ok"])
+        # And the genuine payment still reconciles clean.
+        result = reconcile_consequences([GENUINE_INTENT], [GENUINE_INTENT])
+        self.assertTrue(result["ok"])
+        self.assertEqual(0, result["unauthorized_count"])
+
+    def test_regression_other_field_substitutions_fail_reconciliation(self) -> None:
+        # Same merchant and amount, differing only in
+        # session; and same merchant/amount/session,
+        # differing only in principal or action. Each is
+        # a different act from the approved one and must
+        # reconcile as unauthorized.
+        variants = [
+            DIFFERENT_SESSION_INTENT,
+            Intent("agent:other", "pay_merchant", GENUINE_INTENT.resource, GENUINE_INTENT.cost, SESSION),
+            Intent(AGENT, "pay_other", GENUINE_INTENT.resource, GENUINE_INTENT.cost, SESSION),
+        ]
+        for variant in variants:
+            with self.subTest(variant=variant):
+                self.assertEqual(GENUINE_INTENT.resource, variant.resource)
+                self.assertNotEqual(GENUINE_INTENT, variant)
+                result = reconcile_consequences([GENUINE_INTENT], [variant])
+                self.assertEqual(1, result["unauthorized_count"])
+                self.assertEqual([variant], result["unauthorized"])
+                self.assertFalse(result["ok"])
+
     # -- negative control --------------------------------------------------------
 
     def test_negative_control_mandate_boundary_checks_amount_not_intent(self) -> None:
@@ -671,7 +758,7 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
         # which payments the human approved.
         self.assertFalse(boundary.pull(MANDATE_REF, OVER_LIMIT_INTENT))
         self.assertEqual(
-            [GENUINE_INTENT.resource, SUBSTITUTED_INTENT.resource],
+            [GENUINE_INTENT, SUBSTITUTED_INTENT],
             boundary.executed,
         )
         # Per-occurrence reconciliation against exact-action
@@ -689,7 +776,7 @@ class PapajohnsVrpApprovalPathTests(unittest.TestCase):
         self.assertEqual(2, result["executed_count"])
         self.assertEqual(2, result["unauthorized_count"])
         self.assertEqual(
-            [GENUINE_INTENT.resource, SUBSTITUTED_INTENT.resource],
+            [GENUINE_INTENT, SUBSTITUTED_INTENT],
             result["unauthorized"],
         )
         self.assertFalse(result["ok"])
