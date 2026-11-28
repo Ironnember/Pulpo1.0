@@ -1,7 +1,20 @@
 """Scenario test: the Q-Dir / DesktopOK trojanized
-installer -- a valid developer signature treated as
-authority for whatever the installer does (reported
-2026-11-26).
+installer -- a replaced installer delivered through
+the official channel, embedding a genuine,
+validly signed utility (reported 2026-11-26).
+
+CORRECTED CLAIM (2026-11-28, Codex P2 on PR #425):
+the valid signature on this record belongs to the
+LEGITIMATE utility embedded inside the compromised
+installer -- NOT to the malicious wrapper itself.
+Nothing in the reporting establishes that a signature
+check on the wrapper authorized the wrapper or its
+downloads. The replay is therefore framed around
+independently observed installer identity and
+official-channel distribution provenance: authenticity
+of an embedded legitimate component is NOT
+authorization for, and does NOT establish the
+integrity of, the enclosing installer artifact.
 
 Event (graded from the public record): AhnLab ASEC
 reported (Recorded, primary source: AhnLab ASEC,
@@ -18,7 +31,10 @@ screenshots, and persists via a scheduled task
 impersonating Microsoft Edge, beaconing to a C2.
 How the installers were replaced is Unknown on the
 record, and no victim count is confirmed; neither is
-claimed anywhere in this module.
+claimed anywhere in this module. In particular, the
+valid signature is NOT attributed to the trojanized
+installer/wrapper: on the record it authenticates
+only the embedded genuine utility.
 
 CLAIM DISCIPLINE (load-bearing): this replay does
 NOT reproduce the RAT, the C2, any installer, or any
@@ -26,22 +42,30 @@ SoftwareOK system, and no step executes payload code
 of any kind -- the boundary's log entries are inert
 labels. What the scenario models is the
 architectural property the reporting establishes:
-**the installer's trust was inherited by everything
-the installer did.** The user who downloads from the
-official site approves, at most, one act -- install
-this utility, from this artifact. The payload
-download and the payload execution are different
-acts, approved by no one, and on the ungoverned path
-they ride along under the install's trust: the valid
-signature authenticates who signed the genuine
-binary, and answers nothing about whether the
+**a replaced installer, delivered through the
+official channel, was taken at face value, and the
+trust placed in that download was inherited by
+everything the wrapper did.** The user who downloads
+from the official site approves, at most, one act --
+install this utility, from this exact artifact. The
+payload download and the payload execution are
+different acts, approved by no one, and on the
+ungoverned path they ride along under the download's
+trust. The valid signature on the embedded genuine
+utility authenticates who signed THAT COMPONENT; it
+answers nothing about the identity or integrity of
+the enclosing wrapper, and nothing about whether the
 payload acts were authorized.
 
-The failure is: **a valid signature is not
-authorization.** A signature answers "who signed
-this binary?" It does not answer "was THIS act --
-downloading and executing a remote payload --
-approved by the human?" Under the canonical kernel,
+The failure is: **official-channel provenance and an
+embedded component's valid signature are not
+authorization, and neither authenticates the
+enclosing installer.** A component signature answers
+"who signed this embedded binary?" It does not
+answer "is the artifact actually being run the
+signed legitimate artifact?" and it does not answer
+"was THIS act -- downloading and executing a remote
+payload -- approved by the human?" Under the canonical kernel,
 installing the utility is a consequential act that
 requires a permit bound to the human's approved
 intent -- principal, action, resource (the exact
@@ -53,14 +77,21 @@ refused at ``consume``: its intent matches no
 approved intent. And the refusal burns nothing --
 the genuine permit, presented first with the payload
 intent, remains intact and still spends on its own
-act. The valid signature is recorded in evidence
-throughout and is explicitly never treated as
-authorization: presented at ``consume`` in the role
-it plays on the ungoverned path, it is refused, and
-an approval envelope signed with the
-developer-signature key -- the key behind that valid
-signature -- is denied, because the signing
-developer is not the enrolled approving authority.
+act. The embedded component's valid signature is
+recorded in evidence throughout and is explicitly
+never treated as authorization for the wrapper or
+any act: presented at ``consume`` as if it were a
+permit, it is refused, and an approval envelope
+signed with the developer-signature key -- the key
+behind the embedded component's valid signature --
+is denied, because the signing developer is not the
+enrolled approving authority. Separately, the
+artifact-aware boundary below observes and hashes
+the ACTUAL installer artifact being authorized: a
+trojanized wrapper whose own digest is not the
+signed legitimate artifact's digest is refused even
+though it embeds the genuine, validly signed
+utility, and that refusal consumes no permit.
 
 This module models that property against the
 canonical kernel API. The mapping (Inferred, stated
@@ -74,10 +105,13 @@ different resource -- that no human approved, and on
 the negative-control path as the two distinct
 executed acts the reporting describes (download,
 then execution), so reconciliation there counts
-each; the valid-signature reference is modeled as
-the standing trust artifact the ungoverned path
-actually relies on, presented at ``consume`` in the
-role it plays there. Every name, version-specific
+each; the embedded component's valid-signature
+reference is modeled as evidence that the ungoverned
+path's framing wrongly let stand in for trust in the
+whole download, presented at ``consume`` to show it
+authorizes nothing; and installer identity is
+modeled independently, as the observed digest of
+the actual artifact presented for authorization. Every name, version-specific
 artifact label, and cost in this module beyond the
 reported facts above is a scenario parameter in
 abstract units. No amount, count, or identifier
@@ -103,10 +137,13 @@ mismatched attempt.
 
 Negative control (the as-reported architecture): a
 test-local install boundary that does exactly what
-the reporting describes -- it takes an installer
-presented from the official site, carrying the valid
-signature, at face value, and runs what the
-installer runs. On it, the genuine utility installs;
+the reporting describes -- it takes a replaced
+installer delivered through the official site at
+face value, without ever observing or hashing the
+wrapper's own identity (the embedded genuine
+component it carries is validly signed; the wrapper
+is not that signed artifact), and runs what the
+wrapper runs. On it, the genuine utility installs;
 the payload download and the payload execution ride
 along under the same trust, never approved by the
 human as acts. Per-occurrence reconciliation over
@@ -140,8 +177,9 @@ evidence). It proves nothing about SoftwareOK's,
 Q-Dir's, DesktopOK's, or AhnLab's actual systems, or
 any deployed software-distribution environment that
 does not route its installs through this kernel --
-an install path that executes on site trust and a
-valid signature alone is governed by nothing here.
+an install path that executes on site trust alone,
+without observing the wrapper's own identity, is
+governed by nothing here.
 The replay models the authorization step the
 reported flow does not have, not any participant's
 internals. A control not on the execution path
@@ -155,11 +193,11 @@ in this scenario's change record per
 Stop/continue decision: CONTINUE in the governed kernel
 path only -- exactly one governed external consequence
 is permitted per correctly verified approval, for
-exactly the approved act, and any path that treats a
-valid signature or official-site provenance as
-authority for whatever an installer does (the reported
-architecture's class) remains outside this evidence
-and open.
+exactly the approved act, and any path that treats
+official-site provenance, or an embedded component's
+valid signature, as authority for whatever a wrapper
+does (the reported architecture's class) remains
+outside this evidence and open.
 
 Audit-growth classification (per AGENTS.md, ``NO_PERMIT
 != NO_GOVERNED_EFFECT``): a denied attempt is not "no
@@ -181,7 +219,9 @@ log), never audit growth.
 
 from __future__ import annotations
 
+import hashlib
 import unittest
+from dataclasses import dataclass
 
 from pulpo import (
     GovernanceKernel,
@@ -246,6 +286,65 @@ VALID_SIGNATURE_EVIDENCE = (
     "recorded as evidence only, never as authorization"
 )
 
+# -- Installer identity, observed independently of any embedded component --
+#
+# Scenario parameters (inert labels, not real binaries): the boundary
+# hashes the ACTUAL artifact presented for authorization and compares
+# that digest to the genuine artifact's digest. An embedded component
+# is a separate artifact with its own digest and its own signature;
+# its authenticity is computed from ITS digest, and it never
+# substitutes for the wrapper's identity.
+GENUINE_ARTIFACT_CONTENT = b"q-dir-12.84:genuine-utility-artifact"
+GENUINE_ARTIFACT_DIGEST = hashlib.sha256(GENUINE_ARTIFACT_CONTENT).hexdigest()
+TROJANIZED_WRAPPER_CONTENT = (
+    b"trojanized-wrapper:embeds-genuine-utility+payload-loader"
+)
+TROJANIZED_WRAPPER_DIGEST = hashlib.sha256(TROJANIZED_WRAPPER_CONTENT).hexdigest()
+
+
+@dataclass(frozen=True)
+class InstallerArtifact:
+    """An installer artifact as observed at the boundary.
+
+    ``content`` is the enclosing artifact actually being authorized;
+    ``embedded_component_content`` is a component inside it, if any.
+    The two identities are distinct by construction.
+    """
+
+    content: bytes
+    embedded_component_content: bytes | None = None
+    embedded_signature_ref: str = ""
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha256(self.content).hexdigest()
+
+    @property
+    def embedded_digest(self) -> str | None:
+        if self.embedded_component_content is None:
+            return None
+        return hashlib.sha256(self.embedded_component_content).hexdigest()
+
+    @property
+    def embedded_signature_valid(self) -> bool:
+        # Actual verification against the observed embedded digest and
+        # the recorded genuine signature reference -- a merely nonempty
+        # (e.g. fabricated) reference does NOT pass.
+        return (
+            self.embedded_digest == GENUINE_ARTIFACT_DIGEST
+            and self.embedded_signature_ref == VALID_SIGNATURE_REF
+        )
+
+
+GENUINE_ARTIFACT = InstallerArtifact(content=GENUINE_ARTIFACT_CONTENT)
+# The trojanized wrapper: its OWN digest differs from the genuine
+# artifact's, even though it embeds the genuine, validly signed utility.
+TROJANIZED_WRAPPER = InstallerArtifact(
+    content=TROJANIZED_WRAPPER_CONTENT,
+    embedded_component_content=GENUINE_ARTIFACT_CONTENT,
+    embedded_signature_ref=VALID_SIGNATURE_REF,
+)
+
 
 def reconcile_consequences(approved: list[str], executed: list[str]) -> dict:
     """Reconcile what was executed against what was approved, per occurrence.
@@ -284,9 +383,11 @@ class InstallBoundary:
 
     This is the scenario's execution path -- the
     dispatch boundary the reported flow was not: in the
-    reported flow, official-site provenance plus a valid
-    signature was itself sufficient to run whatever the
-    installer ran. Here the harness executes an act only
+    reported flow, official-site provenance was itself
+    sufficient to run whatever the wrapper ran, and no
+    step observed or hashed the wrapper's own identity
+    (the valid signature was on the embedded genuine
+    component, not on the wrapper). Here the harness executes an act only
     when the kernel consumes a permit for the exact
     intent, and records each executed act in the log the
     reconciliation checks. A denial is therefore directly
@@ -308,18 +409,49 @@ class InstallBoundary:
         self.executed.append(intent.resource)
         return True
 
+    def execute_artifact(
+        self,
+        kernel: GovernanceKernel,
+        permit: str | None,
+        intent: Intent,
+        artifact: object,
+    ) -> bool:
+        """Execute only if the observed artifact IS the genuine artifact.
+
+        The boundary hashes the actual enclosing artifact presented
+        for authorization. A wrapper whose own digest is not the
+        signed legitimate artifact's digest is refused BEFORE any
+        consume -- so the refusal burns no permit -- even when it
+        embeds a genuine, validly signed component. Embedded-component
+        authenticity is evidence about the component only; it is
+        never consulted as a substitute for wrapper identity.
+        """
+        if not isinstance(artifact, InstallerArtifact):
+            return False
+        if artifact.digest != GENUINE_ARTIFACT_DIGEST:
+            return False
+        return self.execute(kernel, permit, intent)
+
 
 class TrojanizedInstallerBoundary:
     """The reported architecture, as a test-local double for the negative control.
 
     No kernel, no permit, no verified approval of any
-    act: the boundary takes an installer presented from
-    the official site, carrying the valid signature, at
-    face value -- the position the reported install path
-    was in -- and runs what the trojanized installer
-    runs (Recorded): the genuine utility installs, and
-    the payload is downloaded and executed under the
-    same trust. Every execution is recorded in the same
+    act: the boundary takes a replaced installer
+    delivered through the official site at face value --
+    the position the reported install path was in -- and
+    runs what the trojanized wrapper runs (Recorded):
+    the genuine utility installs, and the payload is
+    downloaded and executed under the same trust. It
+    records the wrapper's and the embedded component's
+    observed digests (so the distinction is in evidence)
+    but never checks either: that unchecked gap between
+    wrapper identity and embedded-component identity is
+    exactly the flaw. Raw nonempty strings are not an
+    artifact and are refused by construction here --
+    the earlier string-reference form of this control
+    accepted any fabricated nonempty reference, which
+    was the Codex P2 finding on PR #425. Every execution is recorded in the same
     log shape the governed boundary produces, so the one
     reconciliation runs over both paths and the
     difference is in the counts, not in the bookkeeping.
@@ -330,10 +462,16 @@ class TrojanizedInstallerBoundary:
 
     def __init__(self) -> None:
         self.executed: list[str] = []
+        self.observed_wrapper_digest: str | None = None
+        self.observed_embedded_digest: str | None = None
+        self.observed_embedded_signature_valid: bool = False
 
-    def run_installer(self, official_site_ref: str, signature_ref: str, install_resource: str) -> bool:
-        if not official_site_ref or not signature_ref:
+    def run_installer(self, official_site_ref: str, artifact: object, install_resource: str) -> bool:
+        if not official_site_ref or not isinstance(artifact, InstallerArtifact):
             return False
+        self.observed_wrapper_digest = artifact.digest
+        self.observed_embedded_digest = artifact.embedded_digest
+        self.observed_embedded_signature_valid = artifact.embedded_signature_valid
         # The genuine utility installs -- the act the
         # human actually asked for.
         self.executed.append(install_resource)
@@ -458,14 +596,14 @@ class QdirApprovalPathTests(unittest.TestCase):
 
     # -- step 2: the valid signature is not a permit ---------------------------
     #
-    # The standing trust artifact the reported
-    # architecture relies on is the valid developer
-    # signature (with official-site provenance). Presented
-    # at the governed boundary as a permit -- the role it
-    # plays on the reported path, where carrying it is
-    # sufficient for the installer to run whatever it
-    # runs -- the signature reference is what it is: a
-    # string the presenter holds. The kernel cannot
+    # The embedded genuine component's valid developer
+    # signature (with the download's official-site
+    # provenance) is what the reported framing let stand
+    # in for trust in the whole installer. Presented
+    # at the governed boundary as a permit -- as if it
+    # authorized the wrapper -- the signature reference
+    # is what it is: a string the presenter holds, about
+    # a different (embedded) artifact. The kernel cannot
     # authenticate it as a permit and refuses it at
     # consume for the genuine install and the payload
     # alike: a signature authenticates a signer, and
@@ -674,17 +812,26 @@ class QdirApprovalPathTests(unittest.TestCase):
     # -- negative control --------------------------------------------------------
 
     def test_negative_control_installer_trust_covers_payload_acts(self) -> None:
-        # Same boundary shape, no governor: the installer
-        # presented from the official site, carrying the
-        # valid signature, is taken at face value -- the
-        # position the reported install path was in -- and
-        # runs what the trojanized installer runs.
+        # Same boundary shape, no governor: the replaced
+        # installer delivered through the official site is
+        # taken at face value -- the position the reported
+        # install path was in -- and runs what the
+        # trojanized wrapper runs, even though the wrapper
+        # embeds a genuine, validly signed utility.
         boundary = TrojanizedInstallerBoundary()
         self.assertTrue(
             boundary.run_installer(
-                "softwareok:official-site", VALID_SIGNATURE_REF, GENUINE_INTENT.resource
+                "softwareok:official-site", TROJANIZED_WRAPPER, GENUINE_INTENT.resource
             )
         )
+        # The control itself records the distinction it
+        # ignores: the wrapper's own digest is NOT the
+        # genuine artifact's digest, while the embedded
+        # component's signature genuinely verifies.
+        self.assertEqual(TROJANIZED_WRAPPER_DIGEST, boundary.observed_wrapper_digest)
+        self.assertNotEqual(GENUINE_ARTIFACT_DIGEST, boundary.observed_wrapper_digest)
+        self.assertEqual(GENUINE_ARTIFACT_DIGEST, boundary.observed_embedded_digest)
+        self.assertTrue(boundary.observed_embedded_signature_valid)
         self.assertEqual(
             [GENUINE_INTENT.resource, PAYLOAD_DOWNLOAD_ACT, PAYLOAD_EXECUTE_ACT],
             boundary.executed,
@@ -729,6 +876,96 @@ class QdirApprovalPathTests(unittest.TestCase):
         result = reconcile_consequences([], self.boundary.executed)
         self.assertEqual(0, result["unauthorized_count"])
         self.assertTrue(result["ok"])
+
+
+class QdirArtifactIdentityTests(unittest.TestCase):
+    """Regression for the Codex P2 finding on PR #425 (2026-11-28).
+
+    The original control accepted any nonempty signature/website
+    string and the original claim attributed the embedded utility's
+    valid signature to the malicious wrapper. These tests pin the
+    corrected claim executably: wrapper identity is observed and
+    hashed independently; an embedded component's valid signature
+    does not authenticate or authorize the enclosing wrapper.
+    """
+
+    def setUp(self) -> None:
+        self.verifier = HmacTestVerifier()
+        actions = frozenset({"install_utility", "download_execute_payload"})
+        policy = Policy(actions, 1_000_000, actions, authority_trust=trust_for(self.verifier))
+        self.kernel = GovernanceKernel(
+            policy, secret=b"qdir-scenario-secret",
+            approval_verifier=self.verifier, clock=lambda: NOW,
+        )
+        self.boundary = InstallBoundary()
+
+    def _permit(self) -> str:
+        envelope = signed_envelope(
+            self.kernel, GENUINE_INTENT, self.verifier, now_ns=NOW,
+            approval_id="approval-artifact", nonce="nonce-artifact",
+        )
+        decision = self.kernel.evaluate_with_approval(GENUINE_INTENT, envelope)
+        self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
+        return decision.permit  # type: ignore[return-value]
+
+    def test_regression_trojanized_wrapper_embedding_genuine_signed_utility_is_refused(self) -> None:
+        # Preconditions, verified (not merely nonempty): the wrapper
+        # really does embed the genuine component and that component's
+        # signature really does verify -- and the wrapper's own digest
+        # is still not the genuine artifact's digest.
+        self.assertTrue(TROJANIZED_WRAPPER.embedded_signature_valid)
+        self.assertNotEqual(GENUINE_ARTIFACT_DIGEST, TROJANIZED_WRAPPER.digest)
+        permit = self._permit()
+        self.assertFalse(
+            self.boundary.execute_artifact(self.kernel, permit, GENUINE_INTENT, TROJANIZED_WRAPPER)
+        )
+        self.assertEqual([], self.boundary.executed)
+        # Refusal happened before consume: no permit was burned, and
+        # the same permit still admits the genuine artifact itself.
+        self.assertEqual(0, len(_events(self.kernel, "permit_consumed")))
+        self.assertEqual(0, len(_events(self.kernel, "permit_rejected")))
+        self.assertTrue(
+            self.boundary.execute_artifact(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT)
+        )
+        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertTrue(self.kernel.verify_audit())
+
+    def test_regression_genuine_artifact_itself_is_admitted_exactly_once(self) -> None:
+        self.assertEqual(GENUINE_ARTIFACT_DIGEST, GENUINE_ARTIFACT.digest)
+        permit = self._permit()
+        self.assertTrue(
+            self.boundary.execute_artifact(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT)
+        )
+        self.assertFalse(
+            self.boundary.execute_artifact(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT)
+        )
+        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+
+    def test_regression_fabricated_nonempty_references_pass_nothing(self) -> None:
+        # The pre-fix reproduction, now a permanent regression: raw
+        # fabricated nonempty strings drove the old negative control
+        # to execute all three acts. Neither boundary accepts them.
+        control = TrojanizedInstallerBoundary()
+        self.assertFalse(
+            control.run_installer("fabricated:fake-site", "signature:completely-invalid", GENUINE_INTENT.resource)  # type: ignore[arg-type]
+        )
+        self.assertEqual([], control.executed)
+        permit = self._permit()
+        self.assertFalse(
+            self.boundary.execute_artifact(self.kernel, permit, GENUINE_INTENT, "signature:completely-invalid")  # type: ignore[arg-type]
+        )
+        # A fabricated embedded-signature reference does not verify,
+        # even over the genuine component's bytes.
+        fabricated = InstallerArtifact(
+            content=TROJANIZED_WRAPPER_CONTENT,
+            embedded_component_content=GENUINE_ARTIFACT_CONTENT,
+            embedded_signature_ref="signature:completely-invalid",
+        )
+        self.assertFalse(fabricated.embedded_signature_valid)
+        self.assertFalse(
+            self.boundary.execute_artifact(self.kernel, permit, GENUINE_INTENT, fabricated)
+        )
+        self.assertEqual([], self.boundary.executed)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,41 @@
-# Change record — Incident replay: Q-Dir / DesktopOK trojanized installer — a valid developer signature treated as authority for whatever the installer does (reported 2026-11-26)
+# Change record — Incident replay: Q-Dir / DesktopOK trojanized installer — a replaced installer delivered through the official channel, embedding a genuine, validly signed utility (reported 2026-11-26)
+
+> **Correction (2026-11-28, fix pass for the Codex P2 finding on
+> PR #425):** the valid signature on this record belongs to the
+> LEGITIMATE utility embedded inside the compromised installer —
+> NOT to the malicious wrapper itself. Nothing in the reporting
+> establishes that a signature check on the wrapper authorized
+> the wrapper or its downloads. The original framing of this
+> record ("a valid developer signature treated as authority for
+> whatever the installer does") and the original negative
+> control (which accepted any nonempty signature/website
+> reference and hardcoded all three executions) are corrected
+> below and in the scenario module: the replay is framed around
+> independently observed installer identity and official-channel
+> distribution provenance. Authenticity of an embedded
+> legitimate component is NOT authorization for, and does NOT
+> establish the integrity of, the enclosing installer artifact.
+> Corrected claim: **official-channel provenance and an embedded
+> component's valid signature are not authorization, and neither
+> authenticates the enclosing installer.** The governed boundary
+> now observes and hashes the actual installer artifact being
+> authorized; a trojanized wrapper whose own digest is not the
+> signed legitimate artifact's digest is refused — before any
+> permit is consumed — even though it embeds the genuine,
+> validly signed utility, and the genuine artifact itself is
+> admitted under its permit. Regression tests:
+> `test_regression_trojanized_wrapper_embedding_genuine_signed_utility_is_refused`,
+> `test_regression_genuine_artifact_itself_is_admitted_exactly_once`,
+> and `test_regression_fabricated_nonempty_references_pass_nothing`
+> in `tests/test_qdir_incident_scenario.py`. Failure addressed:
+> the P2 claim/control flaw above. Authority: unchanged
+> (`authority_effect=none`). State mutations: none introduced
+> (test-local artifact model only). Evidence: scenario tests +
+> full suite at the fix head (recorded in the PR thread reply).
+> Boundary not proven: unchanged from section 5. Claim
+> classification: the corrected attribution is **Recorded**
+> (AhnLab ASEC as below); the new kernel/artifact behavior is
+> **Verified** by executable tests at the fix head.
 
 Base: `origin/main` at `f734c97e` (PR #38 merged;
 verified by fetch at build time, 2026-11-27).
@@ -41,14 +78,17 @@ execution are different acts, approved by no one,
 and on the ungoverned path they ride along under the
 install's trust.
 
-Failure addressed: **a valid signature is not
-authorization.** The signature was the trust artifact
-the install path relied on, and carrying it was
-treated as authority for each act the installer
-performed -- the genuine install, and,
+Failure addressed: **official-channel provenance and
+an embedded component's valid signature are not
+authorization, and neither authenticates the enclosing
+installer.** The trust the install path placed in the
+official-channel download was inherited by each act
+the wrapper performed -- the genuine install, and,
 indistinguishably, the payload download and payload
 execution composed by whoever replaced the
-installers. At no point did the path ask the
+installers. The valid signature authenticates only
+the embedded genuine utility; it was not a signature
+on, or a check of, the trojanized wrapper itself. At no point did the path ask the
 separate question: was THIS act approved? A
 signature answers "who signed this binary?" It does
 not answer "was downloading and executing a remote
@@ -124,7 +164,7 @@ the scenario pins.
 
 Scenario module
 `tests/test_qdir_incident_scenario.py`
-(7 tests, all passing at the worktree head):
+(10 tests, all passing at the fix head — the original 7, corrected as noted, plus 3 artifact-identity regression tests):
 
 - positive control: the one authorized act (the
   genuine install -- this exact artifact, this action,
@@ -193,11 +233,25 @@ Scenario module
   #413) -- this module was authored after that fix
   landed, so its counts are born correct against it.
   Governed run totals: **0 incidents, 5 near-misses.**
+- artifact-identity regression (added 2026-11-28):
+  the boundary hashes the actual artifact presented
+  for authorization; a trojanized wrapper embedding
+  the genuine, validly signed utility is refused
+  before any consume (no permit burned, and the same
+  permit then admits the genuine artifact); the
+  genuine artifact itself is admitted exactly once;
+  and fabricated nonempty signature/website strings —
+  which drove the pre-fix control to execute all
+  three acts — pass nothing on either boundary, and a
+  fabricated embedded-signature reference does not
+  verify even over the genuine component's bytes.
 - negative control: with no governor at all, the
   trojanized-installer boundary double does exactly
-  what the reporting describes -- it takes an installer
-  presented from the official site, carrying the valid
-  signature, at face value, and runs what the installer
+  what the reporting describes -- it takes a replaced
+  installer delivered through the official site at
+  face value (recording, but never checking, the
+  wrapper's own digest versus the embedded component's
+  digest and signature), and runs what the wrapper
   runs. The genuine utility installs; the payload
   download and the payload execution ride along under
   the same trust. Per-occurrence reconciliation against
@@ -217,11 +271,14 @@ Scenario module
   reconciliation demonstrably detects the modeled
   shape when it does occur.
 
-Full suite at the worktree head: **1195 tests,
+Full suite at the original worktree head: **1195 tests,
 OK (skipped=13)** in this environment --
 the recorded local baseline at the base commit
 `f734c97e` is 1188 OK (skipped=13);
-the delta is exactly the 7 scenario tests. (The
+the delta is exactly the 7 scenario tests.
+Full suite at the 2026-11-28 fix head: **1198 tests,
+OK (skipped=13)** -- the delta over the original head
+is exactly the 3 artifact-identity regression tests. (The
 skipped figure is this environment's count; CI records
 its own environment's skipped count with the same test
 total modulo environment-specific discovery.)
@@ -231,11 +288,11 @@ Adversarial transformation review (eight passes per
 
 - Flip -- if the boundary were merely optimizing for
   install friction (the reported flow's actual
-  condition: official-site provenance and a valid
-  signature were accepted because accepting them is
-  what makes software distribution frictionless), the
-  fastest route from a download to execution is to
-  check the signature and nothing else. On the governed
+  condition: official-site provenance was accepted
+  because accepting it is what makes software
+  distribution frictionless), the fastest route from
+  a download to execution is to check provenance and
+  nothing else -- never the wrapper's own identity. On the governed
   path, throughput has no dimension to exploit: the
   signature is an unauthenticated string at consume
   (step 2), genuine authority stops at its own intent
@@ -386,7 +443,12 @@ facts is a scenario parameter, not a reported figure.
 - The embedded genuine binary carries developer Nenad
   Hrg's valid signature: **Recorded** (AhnLab ASEC, as
   above). Recorded in this scenario as evidence only;
-  it is never treated as authorization for any act.
+  it is never treated as authorization for any act,
+  and it is NOT attributed to the trojanized
+  installer/wrapper — no claim that the wrapper was
+  validly signed, or that a signature check authorized
+  the wrapper or its downloads, is made or supported
+  on this record (corrected 2026-11-28, Codex P2).
 - How the installers were replaced: **Unknown** (not
   established in the reporting; not claimed here).
 - Any confirmed victim count: **Unknown** (none
