@@ -9,6 +9,36 @@ this build's fresh clone. Test-only change: one
 scenario module plus this record. No production code
 is touched.
 
+Fix pass (2026-11-28, Codex P1 on PR #428, comment
+4724575332): the negative control's
+`PossessionBoundary.execute()` previously accepted any
+nonempty string for every step and reused the admin
+credential for takeover and export, so an arbitrary
+string could export directly with no predecessor --
+reproduced firsthand at head `d0de535` (Verified:
+arbitrary credential executed config, takeover, and
+export on fresh boundaries). The fix binds each
+negative-control transition to its legitimate
+predecessor evidence: workflow requires the stolen
+VCS credential; config requires the harvested admin
+credential plus prior workflow state; takeover
+requires the distinct rewritten-access artifact plus
+prior config state; export requires the distinct
+takeover-session artifact plus prior takeover state.
+Three regression tests pin missing-predecessor
+refusal, skipping/reuse breaking the chain, and
+blocking config preventing takeover/export; the full
+legitimate chain still succeeds in order. Authority
+unchanged (`authority_effect=none`); no canonical
+state mutation introduced (test-local boundary state
+only); boundary not proven: nothing about real
+Todoist systems (see section 5). Claim classification:
+kernel/control behavior **Verified** by executable
+evidence at the new head; no relevant historical
+checkpoint for this fix beyond the base already
+recorded in section 8, and no temporal replay was
+rerun for the test-local control fix.
+
 ## 1. Invariant or failure addressed
 
 Event (graded from the public record): Todoist's own
@@ -151,7 +181,8 @@ the scenario pins.
 
 Scenario module
 `tests/test_todoist_incident_scenario.py`
-(7 tests, all passing at the worktree head):
+(10 tests, all passing at the worktree head after the
+2026-11-28 fix pass; 7 at the original head):
 
 - positive control: the two authorized acts (the
   approved authentication-settings change, identified
@@ -233,17 +264,23 @@ Scenario module
   born correct against it.
 - negative control: with no governor at all, the
   possession boundary double does exactly what the
-  notice describes — it takes the presented credential
-  at face value, and possession is the whole check.
-  The stolen version-control credential rewrites the
+  notice describes — it takes the presented artifact
+  at face value, and possession of the exact
+  predecessor artifact is the whole check (after the
+  2026-11-28 fix pass; see the fix note above). The
+  stolen version-control credential rewrites the
   automated workflows and harvests the sign-in
   administrator credential; that credential rewrites
-  an employee's authentication settings; the rewritten
-  access signs in as the employee; and the session
-  exports and downloads the bulk legacy
-  account-records file. Nothing between the first step
-  and the last asked whether any of it was approved;
-  each step required only the previous step's output.
+  an employee's authentication settings and yields a
+  distinct rewritten-access artifact; that artifact
+  signs in as the employee and yields a distinct
+  session artifact; and the session exports and
+  downloads the bulk legacy account-records file.
+  Nothing between the first step and the last asked
+  whether any of it was approved; each step required
+  only the previous step's actual output, and three
+  regression tests show arbitrary/reused artifacts and
+  a blocked configuration step break the chain.
   Per-occurrence reconciliation against exact-action
   approvals — of which the possession architecture
   produces none, for any act — reports the run
@@ -256,11 +293,14 @@ Scenario module
   reconciliation demonstrably detects the modeled
   shape when it does occur.
 
-Full suite at the worktree head: **1195 tests,
+Full suite at the original worktree head: **1195 tests,
 OK (skipped=13)** in this environment —
 the recorded local baseline at the base commit
 `f734c97e` is 1188 OK (skipped=13);
-the delta is exactly the 7 scenario tests. (The
+the delta is exactly the 7 scenario tests. After the
+2026-11-28 fix pass: **1198 tests, OK (skipped=13)**,
+the delta from the original head being exactly the 3
+new regression tests. (The
 skipped figure is this environment's count; CI records
 its own environment's skipped count with the same test
 total modulo environment-specific discovery.)

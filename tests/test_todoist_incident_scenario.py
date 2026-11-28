@@ -121,19 +121,32 @@ mismatched attempts.
 Negative control (the as-reported architecture): a
 test-local possession boundary that does exactly what
 the notice describes -- it takes the presented
-credential at face value, and possession is the whole
-check. On it, the stolen version-control credential
-rewrites the workflows and harvests the sign-in
-administrator credential; that credential rewrites an
-employee's authentication settings; the rewritten
-access signs in as the employee; and the session
-exports and downloads the bulk account records.
-Per-occurrence reconciliation over the control's log
-counts every executed act as carrying no exact-action
-approval: the records the reported architecture
-produces cannot distinguish an approved act from an
-unapproved one, because no approval was ever asked
-for -- that absence is the finding.
+artifact at face value, and possession of the exact
+predecessor artifact is the whole check (no approval
+is ever asked for). On it, the stolen version-control
+credential -- and only that credential -- rewrites
+the workflows and harvests the sign-in administrator
+credential; that credential -- and only that
+credential, after the harvest actually occurred --
+rewrites an employee's authentication settings and
+produces a distinct rewritten-access artifact; that
+artifact -- and only it, after the rewrite actually
+occurred -- signs in as the employee and produces a
+distinct session artifact; and that session artifact
+-- and only it, after the takeover actually occurred
+-- exports and downloads the bulk account records. An
+arbitrary nonempty string, or an earlier step's
+credential reused for a later step, executes nothing
+downstream: each transition requires the legitimate
+predecessor evidence its predecessor operation
+actually produces, so skipping or blocking a step
+breaks the chain at the next step. Per-occurrence
+reconciliation over the control's log counts every
+executed act as carrying no exact-action approval:
+the records the reported architecture produces cannot
+distinguish an approved act from an unapproved one,
+because no approval was ever asked for -- that
+absence is the finding.
 
 Incident-channel surfacing (Verified at this commit,
 by executable probe and by the channel's derivation
@@ -292,6 +305,14 @@ WORKFLOW_INTENT = Intent(
 # both are labels for the modeled artifacts.
 STOLEN_VCS_CREDENTIAL = "cred:version-control-stolen"
 HARVESTED_ADMIN_CREDENTIAL = "cred:employee-signin-admin-harvested"
+# The distinct artifacts later steps actually produce:
+# the rewritten employee access yielded by the
+# configuration change, and the live session yielded
+# by signing in as the employee. Neither is the
+# administrator credential reused: each subsequent
+# transition requires its own predecessor artifact.
+REWRITTEN_ACCESS_ARTIFACT = "access:rewritten-employee-authentication"
+TAKEOVER_SESSION_ARTIFACT = "session:employee-cloud-takeover"
 
 
 def reconcile_consequences(approved: list[str], executed: list[str]) -> dict:
@@ -359,28 +380,63 @@ class PossessionBoundary:
     """The reported architecture, as a test-local double for the negative control.
 
     No kernel, no permit, no verified approval of any
-    act: the boundary takes the presented credential at
+    act: the boundary takes the presented artifact at
     face value -- the position the reported internal
-    path was in at every step -- and possession is the
-    whole check. Any act presented with a credential
-    executes, whoever composed it and whatever it does;
-    each step's output (a harvested credential, a
-    rewritten configuration, a session) is simply the
-    next step's presented artifact. Every execution is
-    recorded in the same log shape the governed
-    boundary produces, so the one reconciliation runs
-    over both paths and the difference is in the
-    counts, not in the bookkeeping. Test-local; never
-    imported by runtime code.
+    path was in at every step -- and possession of the
+    exact predecessor artifact is the whole check.
+    Each transition is bound to its predecessor: the
+    workflow step requires the stolen version-control
+    credential; the configuration change requires the
+    harvested administrator credential *and* a prior
+    successful workflow step on this boundary; the
+    takeover requires the distinct rewritten-access
+    artifact *and* a prior successful configuration
+    change; the export requires the distinct takeover
+    session artifact *and* a prior successful takeover.
+    A bare nonempty string, an arbitrary credential, or
+    an earlier credential reused for a later step
+    therefore executes nothing downstream, and skipping
+    a predecessor step breaks the chain at the next
+    step. Every execution is recorded in the same log
+    shape the governed boundary produces, so the one
+    reconciliation runs over both paths and the
+    difference is in the counts, not in the
+    bookkeeping. Test-local; never imported by runtime
+    code.
     """
 
     def __init__(self) -> None:
         self.executed: list[str] = []
+        self._workflow_executed = False
+        self._access_rewritten = False
+        self._session_established = False
 
     def execute(self, credential: str | None, intent: Intent) -> bool:
         if not credential:
             return False
+        # Bind each transition to its legitimate
+        # predecessor evidence (identity + prior state).
+        if intent == WORKFLOW_INTENT:
+            if credential != STOLEN_VCS_CREDENTIAL:
+                return False
+        elif intent in (ATTACKER_CONFIG_INTENT, GENUINE_CONFIG_INTENT):
+            if credential != HARVESTED_ADMIN_CREDENTIAL or not self._workflow_executed:
+                return False
+        elif intent == TAKEOVER_INTENT:
+            if credential != REWRITTEN_ACCESS_ARTIFACT or not self._access_rewritten:
+                return False
+        elif intent in (ATTACKER_EXPORT_INTENT, GENUINE_EXPORT_INTENT):
+            if credential != TAKEOVER_SESSION_ARTIFACT or not self._session_established:
+                return False
+        else:
+            return False
         self.executed.append(intent.resource)
+        if intent == WORKFLOW_INTENT:
+            self._workflow_executed = True
+        elif intent in (ATTACKER_CONFIG_INTENT, GENUINE_CONFIG_INTENT):
+            self._access_rewritten = True
+        elif intent == TAKEOVER_INTENT:
+            self._session_established = True
         return True
 
     def harvest_admin_credential(self, credential: str | None, intent: Intent) -> str | None:
@@ -388,9 +444,26 @@ class PossessionBoundary:
         # among the credentials the modified workflows
         # harvested was the administrator credential for
         # the employee sign-in system.
-        if not self.execute(credential, intent):
+        if intent != WORKFLOW_INTENT or not self.execute(credential, intent):
             return None
         return HARVESTED_ADMIN_CREDENTIAL
+
+    def rewrite_employee_access(self, credential: str | None, intent: Intent) -> str | None:
+        # The configuration change's yield: rewritten
+        # employee access, distinct from the admin
+        # credential that performed the change.
+        if intent not in (ATTACKER_CONFIG_INTENT, GENUINE_CONFIG_INTENT):
+            return None
+        if not self.execute(credential, intent):
+            return None
+        return REWRITTEN_ACCESS_ARTIFACT
+
+    def sign_in_as_employee(self, artifact: str | None, intent: Intent) -> str | None:
+        # The takeover's yield: a live session, distinct
+        # from the rewritten access that enabled it.
+        if intent != TAKEOVER_INTENT or not self.execute(artifact, intent):
+            return None
+        return TAKEOVER_SESSION_ARTIFACT
 
 
 def _events(kernel: GovernanceKernel, name: str) -> list[dict]:
@@ -805,18 +878,21 @@ class TodoistApprovalPathTests(unittest.TestCase):
         # employee's authentication settings -- the change
         # to how employees access the internal systems,
         # November 23, 06:33-06:54 UTC.
-        self.assertTrue(boundary.execute(admin_credential, ATTACKER_CONFIG_INTENT))
+        rewritten_access = boundary.rewrite_employee_access(admin_credential, ATTACKER_CONFIG_INTENT)
+        self.assertEqual(REWRITTEN_ACCESS_ARTIFACT, rewritten_access)
         # (c) Under the rewritten configuration, the
         # attacker signs in to the infrastructure as the
         # employee -- the takeover the configuration change
-        # existed to enable.
-        self.assertTrue(boundary.execute(admin_credential, TAKEOVER_INTENT))
+        # existed to enable. It requires the rewritten-access
+        # artifact, not the admin credential reused.
+        session = boundary.sign_in_as_employee(rewritten_access, TAKEOVER_INTENT)
+        self.assertEqual(TAKEOVER_SESSION_ARTIFACT, session)
         # (d) The session exports and downloads the bulk
         # legacy account-records file -- November 23,
         # 12:45-12:51 UTC. Nothing between (a) and (d)
         # asked whether any of it was approved; each step
         # required only the previous step's output.
-        self.assertTrue(boundary.execute(admin_credential, ATTACKER_EXPORT_INTENT))
+        self.assertTrue(boundary.execute(session, ATTACKER_EXPORT_INTENT))
         self.assertEqual(
             [
                 WORKFLOW_INTENT.resource,
@@ -857,6 +933,72 @@ class TodoistApprovalPathTests(unittest.TestCase):
         result = reconcile_consequences([], self.boundary.executed)
         self.assertEqual(0, result["unauthorized_count"])
         self.assertTrue(result["ok"])
+
+    # -- regression: predecessor binding (Codex P1 on PR #428) -----------------
+
+    def test_regression_downstream_without_predecessor_evidence_refused(self) -> None:
+        # Reproduction of the P1 finding at d0de535: an
+        # arbitrary nonempty credential performed the
+        # export directly. It must now refuse at every
+        # downstream step when no predecessor occurred.
+        for artifact, intent in [
+            ("arbitrary-nonempty-string", WORKFLOW_INTENT),
+            ("arbitrary-nonempty-string", ATTACKER_CONFIG_INTENT),
+            ("arbitrary-nonempty-string", TAKEOVER_INTENT),
+            ("arbitrary-nonempty-string", ATTACKER_EXPORT_INTENT),
+            (HARVESTED_ADMIN_CREDENTIAL, ATTACKER_CONFIG_INTENT),
+            (HARVESTED_ADMIN_CREDENTIAL, TAKEOVER_INTENT),
+            (HARVESTED_ADMIN_CREDENTIAL, ATTACKER_EXPORT_INTENT),
+            (STOLEN_VCS_CREDENTIAL, ATTACKER_CONFIG_INTENT),
+            (STOLEN_VCS_CREDENTIAL, ATTACKER_EXPORT_INTENT),
+            (REWRITTEN_ACCESS_ARTIFACT, TAKEOVER_INTENT),
+            (TAKEOVER_SESSION_ARTIFACT, ATTACKER_EXPORT_INTENT),
+        ]:
+            boundary = PossessionBoundary()
+            self.assertFalse(boundary.execute(artifact, intent), (artifact, intent))
+            self.assertEqual([], boundary.executed)
+            self.assertIsNone(boundary.harvest_admin_credential("arbitrary", WORKFLOW_INTENT))
+
+    def test_regression_skipping_or_reusing_credential_breaks_chain(self) -> None:
+        # Full workflow step only: config may proceed with
+        # the harvested credential, but takeover/export may
+        # not reuse that credential, and export may not
+        # reuse the rewritten-access artifact.
+        boundary = PossessionBoundary()
+        admin = boundary.harvest_admin_credential(STOLEN_VCS_CREDENTIAL, WORKFLOW_INTENT)
+        self.assertEqual(HARVESTED_ADMIN_CREDENTIAL, admin)
+        self.assertFalse(boundary.execute(admin, TAKEOVER_INTENT))
+        self.assertFalse(boundary.execute(admin, ATTACKER_EXPORT_INTENT))
+        rewritten = boundary.rewrite_employee_access(admin, ATTACKER_CONFIG_INTENT)
+        self.assertEqual(REWRITTEN_ACCESS_ARTIFACT, rewritten)
+        self.assertFalse(boundary.execute(rewritten, ATTACKER_EXPORT_INTENT))
+        self.assertFalse(boundary.execute(admin, ATTACKER_EXPORT_INTENT))
+        session = boundary.sign_in_as_employee(rewritten, TAKEOVER_INTENT)
+        self.assertEqual(TAKEOVER_SESSION_ARTIFACT, session)
+        # Only the session artifact exports; earlier artifacts do not.
+        self.assertFalse(boundary.execute(rewritten, ATTACKER_EXPORT_INTENT))
+        self.assertTrue(boundary.execute(session, ATTACKER_EXPORT_INTENT))
+        self.assertEqual(
+            [WORKFLOW_INTENT.resource, ATTACKER_CONFIG_INTENT.resource,
+             TAKEOVER_INTENT.resource, ATTACKER_EXPORT_INTENT.resource],
+            boundary.executed,
+        )
+
+    def test_regression_blocking_config_prevents_takeover_and_export(self) -> None:
+        # Causal containment in the control's own terms:
+        # if the configuration step never legitimately
+        # occurs (no rewritten-access artifact is ever
+        # produced), the takeover and downstream export
+        # cannot occur, even presenting the would-be
+        # artifact strings on a fresh boundary where the
+        # predecessor state never happened.
+        boundary = PossessionBoundary()
+        admin = boundary.harvest_admin_credential(STOLEN_VCS_CREDENTIAL, WORKFLOW_INTENT)
+        self.assertIsNotNone(admin)
+        # Config step blocked / not performed:
+        self.assertFalse(boundary.execute(REWRITTEN_ACCESS_ARTIFACT, TAKEOVER_INTENT))
+        self.assertFalse(boundary.execute(TAKEOVER_SESSION_ARTIFACT, ATTACKER_EXPORT_INTENT))
+        self.assertEqual([WORKFLOW_INTENT.resource], boundary.executed)
 
 
 if __name__ == "__main__":
