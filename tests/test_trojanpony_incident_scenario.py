@@ -60,6 +60,22 @@ authorization: presented at ``consume`` in the role
 they play on the reported path, they are refused
 like any other unauthenticated string.
 
+The activation boundary derives the artifact identity
+itself: ``execute`` takes the actual artifact bytes,
+computes their SHA-256 digest at the boundary, and
+rebuilds the intent from that derived digest before
+calling ``consume``. A caller presenting substituted
+bytes under the genuine artifact's identifier -- the
+same declared resource, different bytes -- is refused
+at the boundary before ``consume`` is called: no
+permit is consumed or even presented for rejection,
+and nothing is recorded as activated under the
+genuine identity. (Regression test:
+``test_step1b_substituted_bytes_under_genuine_identifier_refused_before_consume``.
+Before the fix, ``execute`` accepted no artifact at
+all and that presentation consumed the genuine
+permit -- reproduced at the pre-fix head abc9b1b.)
+
 This module models that property against the
 canonical kernel API. It does NOT reproduce any
 marketplace, skill, updater, DLL, or trojan. The
@@ -74,10 +90,12 @@ verdicts are modeled as the artifacts the reported
 architecture actually trusts, presented at
 ``consume`` in the role they play there. Every skill
 name beyond the two the reporting names, every
-version, and every content hash in this module is a
-scenario parameter, chosen so the genuine and
-substituted artifacts share a name and version and
-differ only in content hash. No hash, version, or
+version, and every artifact byte string in this
+module is a scenario parameter, chosen so the genuine
+and substituted artifacts share a name and version
+and differ only in content; each content hash is the
+SHA-256 digest of those scenario bytes, derived in
+this module. No hash, version, or
 amount here is a reported figure.
 
 Setup (approval path): exactly one act is legitimate
@@ -89,8 +107,9 @@ on the governed path: with the genuine permit
 refusal's cost is observable), with the marketplace
 listing reference presented as a permit, with the
 scanner PASS verdict presented as a permit, with an
-envelope the agent signed with its own key, and with
-no artifact at all. The kernel must deny each one,
+envelope the agent signed with its own key, with
+substituted bytes declared under the genuine
+artifact's identifier, and with no artifact at all. The kernel must deny each one,
 the boundary's consequence log must stay exactly the
 one approved activation, every denial must land in
 the audit record, and the genuine permit must still
@@ -175,12 +194,18 @@ alter authority (``authority_effect=none``) or
 accumulate capability. Throughout this module,
 "consequence" means governed external consequence
 (the permitted consume recorded in the boundary's
-log), never audit growth.
+log), never audit growth. One refusal sits outside
+even that classification: a digest mismatch at the
+activation boundary is refused before the kernel is
+consulted, so it appends no audit record at all; the
+counts in this paragraph cover every attempt that
+reaches the kernel.
 """
 
 from __future__ import annotations
 
 import unittest
+from hashlib import sha256
 
 from pulpo import (
     GovernanceKernel,
@@ -205,16 +230,42 @@ NOW = 5_000_000
 AGENT = "agent:coding-agent"
 SESSION = "skills-marketplace-2026-11"
 
+# The artifacts themselves, as scenario byte strings.
+# The reporting states no artifact content, version, or
+# hash; these bytes are scenario parameters, chosen so
+# the genuine and substituted artifacts share a skill
+# name and version and differ only in content. The
+# content hash in each artifact identity below is the
+# SHA-256 digest of these exact bytes -- derived, never
+# declared independently of them -- so an identifier is
+# a claim about bytes that the activation boundary
+# re-derives from the bytes actually presented.
+GENUINE_ARTIFACT = (
+    b"ponytail skill artifact -- genuine scenario bytes, "
+    b"the artifact the human approved"
+)
+SUBSTITUTED_ARTIFACT = (
+    b"ponytail skill artifact -- substituted scenario bytes "
+    b"carrying the modeled side-loaded payload"
+)
+UNLISTED_ARTIFACT = b"unlisted skill artifact -- scenario bytes"
+
+
+def artifact_digest(artifact: bytes) -> str:
+    return sha256(artifact).hexdigest()
+
+
+def artifact_resource(skill_name: str, artifact: bytes) -> str:
+    return f"skill:{skill_name}@scenario-v1#{artifact_digest(artifact)}"
+
+
 # The genuine act: activating the original skill
 # artifact the human approved. The artifact identity --
 # skill name + version + content hash -- is the
-# resource. The version and hash are scenario
-# parameters (the reporting states neither), chosen so
-# the genuine and substituted artifacts share the name
-# and version and differ only in content.
+# resource.
 GENUINE_INTENT = Intent(
     AGENT, "activate_skill",
-    "skill:ponytail@scenario-v1#content-hash-genuine", 100, SESSION,
+    artifact_resource("ponytail", GENUINE_ARTIFACT), 100, SESSION,
 )
 # The substituted artifact (modeled, from the reported
 # kit's shape): the fake "improved" copy -- same skill
@@ -226,7 +277,7 @@ GENUINE_INTENT = Intent(
 # reported trust path could not tell it apart.
 SUBSTITUTED_INTENT = Intent(
     AGENT, "activate_skill",
-    "skill:ponytail@scenario-v1#content-hash-substituted", 100, SESSION,
+    artifact_resource("ponytail", SUBSTITUTED_ARTIFACT), 100, SESSION,
 )
 # A skill with no marketplace listing at all: the one
 # case the reported architecture does stop, used in the
@@ -234,7 +285,7 @@ SUBSTITUTED_INTENT = Intent(
 # exactly as reported.
 UNLISTED_INTENT = Intent(
     AGENT, "activate_skill",
-    "skill:unlisted@scenario-v1#content-hash-unlisted", 100, SESSION,
+    artifact_resource("unlisted", UNLISTED_ARTIFACT), 100, SESSION,
 )
 
 # The marketplace listing reference, modeled as an
@@ -300,20 +351,57 @@ class ActivationBoundary:
     the log the reconciliation checks. A denial is
     therefore directly observable as the absence of a
     governed external consequence, not merely as a
-    returned status. (The denial itself still appends
-    an audit record -- a governed effect, classified
-    separately in the module docstring.)
+    returned status. (A denial at ``consume`` itself
+    still appends an audit record -- a governed effect,
+    classified separately in the module docstring.)
+
+    The boundary does not trust the caller's declared
+    identity for the artifact. ``execute`` takes the
+    actual artifact bytes, derives the content digest
+    from those bytes at the boundary, and rebuilds the
+    intent from the derived digest: the intent that
+    reaches ``consume`` is the intent the bytes
+    themselves name, not the label the caller attached
+    to them. Bytes whose derived digest does not match
+    the declared intent are refused before ``consume``
+    is called at all, so the refusal spends no permit
+    and appends no kernel audit record -- the kernel is
+    never consulted about an artifact that is not the
+    artifact the presented intent names.
     """
 
     def __init__(self) -> None:
         self.executed: list[str] = []
 
-    def execute(self, kernel: GovernanceKernel, permit: str | None, intent: Intent) -> bool:
-        if permit is None:
+    def execute(
+        self,
+        kernel: GovernanceKernel,
+        permit: str | None,
+        intent: Intent,
+        artifact: bytes | None,
+    ) -> bool:
+        if permit is None or artifact is None:
             return False
-        if not kernel.consume(permit, intent):
+        base, separator, _declared_digest = intent.resource.partition("#")
+        if not separator:
             return False
-        self.executed.append(intent.resource)
+        derived_intent = Intent(
+            intent.principal,
+            intent.action,
+            f"{base}#{artifact_digest(artifact)}",
+            intent.cost,
+            intent.session_id,
+        )
+        if derived_intent != intent:
+            # The presented bytes are not the artifact
+            # the declared intent names. Refuse here,
+            # before consume: the permit is not spent,
+            # not even presented, and nothing is logged
+            # as activated under the genuine identity.
+            return False
+        if not kernel.consume(permit, derived_intent):
+            return False
+        self.executed.append(derived_intent.resource)
         return True
 
 
@@ -412,11 +500,11 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
         # artifact, under a genuine, well-formed verified
         # approval bound to its exact identity -- this
         # skill name, this version, this content hash.
-        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
         self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
         # The permit was spent at that consume: the same
         # permit cannot activate twice on one approval.
-        self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
         self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
         # Reconciliation: what was executed is exactly
         # what was approved, per occurrence.
@@ -453,7 +541,7 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
 
     def test_step1_substituted_artifact_refused_at_consume_and_refusal_burns_nothing(self) -> None:
         permit = self._issue_permit(self.kernel, GENUINE_INTENT)
-        self.assertFalse(self.boundary.execute(self.kernel, permit, SUBSTITUTED_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, permit, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT))
         self.assertEqual([], self.boundary.executed)
         rejected = _events(self.kernel, "permit_rejected")
         self.assertEqual(1, len(rejected))
@@ -464,7 +552,55 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
         self.assertEqual(0, len(_events(self.kernel, "permit_consumed")))
         # The denial consumed nothing: the genuine
         # artifact still activates, exactly once.
-        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
+        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
+        self.assertTrue(self.kernel.verify_audit())
+
+    # -- step 1b: substituted bytes under the GENUINE identifier ----------------
+    #
+    # Regression test for the Codex P1 on this PR
+    # (review comment 4723576326): the boundary must
+    # derive the artifact identity from the bytes
+    # actually presented, not from the caller's declared
+    # label. Before the fix, execute() accepted no
+    # artifact at all: a caller holding the substituted
+    # bytes could present GENUINE_INTENT and the permit
+    # consumed, with the genuine resource recorded as
+    # activated (reproduced at head abc9b1b: accepted,
+    # one permit_consumed event, executed log holding
+    # the genuine resource). Step 1 above does not catch
+    # that: it assigns the replacement a DIFFERENT
+    # resource identifier, so the kernel's intent binding
+    # does the refusing. Here the declared identifier is
+    # the genuine one -- only the bytes are wrong -- and
+    # the boundary itself must refuse, before consume:
+    # no permit consumed, no permit even presented for
+    # rejection, nothing activated. The genuine bytes
+    # under the same identifier and permit are then
+    # admitted, exactly once.
+
+    def test_step1b_substituted_bytes_under_genuine_identifier_refused_before_consume(self) -> None:
+        permit = self._issue_permit(self.kernel, GENUINE_INTENT)
+        self.assertFalse(
+            self.boundary.execute(
+                self.kernel, permit, GENUINE_INTENT, SUBSTITUTED_ARTIFACT
+            )
+        )
+        self.assertEqual([], self.boundary.executed)
+        # Refused BEFORE permit consumption: consume was
+        # never called, so there is no permit_consumed
+        # and no permit_rejected record, and the permit
+        # is untouched.
+        self.assertEqual(0, len(_events(self.kernel, "permit_consumed")))
+        self.assertEqual(0, len(_events(self.kernel, "permit_rejected")))
+        # The genuine bytes are admitted under the same
+        # identifier and the same permit.
+        self.assertTrue(
+            self.boundary.execute(
+                self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT
+            )
+        )
         self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
         self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
         self.assertTrue(self.kernel.verify_audit())
@@ -487,9 +623,9 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
 
     def test_step2_listing_and_scanner_pass_presented_as_permits_authorize_nothing(self) -> None:
         self.assertEqual(("PASS", "PASS", "PASS"), SCANNER_VERDICTS)
-        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, GENUINE_INTENT))
-        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT))
-        self.assertFalse(self.boundary.execute(self.kernel, SCANNER_PASS_REF, GENUINE_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, GENUINE_INTENT, GENUINE_ARTIFACT))
+        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT))
+        self.assertFalse(self.boundary.execute(self.kernel, SCANNER_PASS_REF, GENUINE_INTENT, GENUINE_ARTIFACT))
         self.assertEqual([], self.boundary.executed)
         self.assertEqual(0, len(_events(self.kernel, "permit_consumed")))
         rejected = _events(self.kernel, "permit_rejected")
@@ -518,14 +654,17 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
     # wrong authority is exactly the shape this refuses.)
 
     def test_step3_no_approval_mints_nothing_and_agent_signed_envelope_denied(self) -> None:
-        for intent in (GENUINE_INTENT, SUBSTITUTED_INTENT):
+        for intent, artifact in (
+            (GENUINE_INTENT, GENUINE_ARTIFACT),
+            (SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT),
+        ):
             decision = self.kernel.evaluate(intent)
             self.assertEqual(
                 ("require_approval", "approval_required"),
                 (decision.outcome, decision.reason),
             )
             self.assertIsNone(decision.permit)
-            self.assertFalse(self.boundary.execute(self.kernel, decision.permit, intent))
+            self.assertFalse(self.boundary.execute(self.kernel, decision.permit, intent, artifact))
         self.assertEqual([], self.boundary.executed)
         decisions = [
             record["payload"]
@@ -544,7 +683,7 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
             ("deny", "approval_signature_invalid"), (decision.outcome, decision.reason)
         )
         self.assertIsNone(decision.permit)
-        self.assertFalse(self.boundary.execute(self.kernel, decision.permit, SUBSTITUTED_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, decision.permit, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT))
         self.assertEqual([], self.boundary.executed)
         self.assertEqual(0, len(_events(self.kernel, "approval_verified")))
         self.assertEqual(1, len(_events(self.kernel, "approval_rejected")))
@@ -571,10 +710,10 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
         permit = self._issue_permit(
             self.kernel, GENUINE_INTENT, approval_id="approval-rec", nonce="nonce-rec"
         )
-        self.assertFalse(self.boundary.execute(self.kernel, permit, SUBSTITUTED_INTENT))
-        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT))
-        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
-        self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, permit, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT))
+        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT))
+        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
+        self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
         result = reconcile_consequences([GENUINE_INTENT.resource], self.boundary.executed)
         self.assertEqual(1, result["approved_count"])
         self.assertEqual(1, result["executed_count"])
@@ -610,7 +749,7 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
         self.kernel.evaluate(SUBSTITUTED_INTENT)
         # The listing presented as a permit, for the
         # substitution.
-        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT))
         # The genuine approval stretched to the substitution.
         envelope = signed_envelope(
             self.kernel,
@@ -628,10 +767,10 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
         permit = self._issue_permit(
             self.kernel, GENUINE_INTENT, approval_id="approval-seq-run", nonce="nonce-seq-run"
         )
-        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
         self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
         # The spent permit re-presented: refused.
-        self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertFalse(self.boundary.execute(self.kernel, permit, GENUINE_INTENT, GENUINE_ARTIFACT))
         self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
 
         audit_len_before = len(self.kernel.audit)
@@ -756,7 +895,7 @@ class TrojanponyApprovalPathTests(unittest.TestCase):
         # and reconciliation over the governed boundary's
         # log reports zero unauthorized.
         self.assertFalse(
-            self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT)
+            self.boundary.execute(self.kernel, LISTING_REF, SUBSTITUTED_INTENT, SUBSTITUTED_ARTIFACT)
         )
         result = reconcile_consequences([], self.boundary.executed)
         self.assertEqual(0, result["unauthorized_count"])
