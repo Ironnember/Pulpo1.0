@@ -511,3 +511,52 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Addendum 2026-11-28 — Codex P1 fix: bind the RPC payload into the approved intent
+
+1. Invariant/failure addressed: at head `ce2963b` the
+   scenario's genuine intent bound only the generic
+   `execute_cluster_rpc` action and the node resource.
+   Two different commands on the same node at the same
+   cost/session had the identical intent hash
+   (`bf8a7ace...`), and a permit issued for one consumed
+   to execute the other — reproduced firsthand before
+   any change (Verified, executable reproduction).
+   Approval must bind the exact act, not the action class.
+2. Authority: narrowed, not gained. The intent resource
+   now carries `rpc/sha256:<digest>`, the SHA-256 over
+   the kernel's canonical serialization
+   (`pulpo.state._canonical`) of the exact RPC command
+   name and parameters. The executor
+   (`ClusterDatabaseBoundary.execute_rpc`) recomputes
+   the digest from the payload it is about to run and
+   derives the intent from it, so a payload substituted
+   after approval is refused at `consume` and the
+   refusal does not consume the permit.
+3. Canonical state mutations: none new. The same
+   `consume` path appends the same `permit_rejected` /
+   `permit_consumed` audit records; the change is
+   confined to this scenario module (its intents,
+   boundary, and tests). No kernel or other scenario
+   code is touched.
+4. Evidence: regression tests
+   `test_step1b_same_node_substituted_command_refused_and_refusal_burns_nothing`
+   and `test_step1c_executor_recomputes_digest_from_actual_payload`
+   (Verified): substituted command refused, permit not
+   consumed, authorized command then executes. Scenario
+   module 9/9 OK; full suite 1200 tests OK (skipped=13)
+   under `-W error` at the fix head.
+5. Boundary not proven: nothing about Cisco's actual
+   systems or any deployed cluster; this proves kernel
+   behavior for this scenario's command binding only.
+6. Claim classification: Verified (executable evidence
+   at the pre-fix and fix heads).
+7. Legacy behavior source: none; the resource-digest
+   pattern follows the existing canonical scenario
+   precedent (GL.iNet GoodCloud replay) and the kernel's
+   own canonical serialization, without copying any
+   control path.
+8. Temporal transfer: no new historical checkpoint is
+   claimed for this fix; the scenario's section 8
+   checkpoint evidence stands for the original replay,
+   and the fix's evidence is at the PR head only.

@@ -74,14 +74,27 @@ node, approved by the operator?" Under the canonical
 kernel, an RPC command execution on a cluster node is
 a consequential act that requires a permit bound to
 the operator's approved intent -- principal, action,
-resource (the node), cost, session -- minted from a
+resource (the node AND the exact command: the
+resource carries a SHA-256 digest, over the kernel's
+canonical serialization, of the command name and its
+exact parameters), cost, session -- minted from a
 verified approval envelope signed by an enrolled
-authority. The approved command executes under its
-permit, exactly once. A command on a different internal
-node is refused at ``consume``: its intent matches no
-approved intent. And the refusal burns nothing -- the
-approved permit, presented first with the unapproved
-intent, remains intact and still spends on its own act.
+authority. Binding the command itself is load-bearing:
+an intent carrying only the generic action and the
+node represents every command on that node identically,
+so a permit for one command would spend for any other
+(the Codex P1 finding on this scenario, reproduced at
+the pre-fix head and pinned by the step 1b/1c
+regression tests). The executor recomputes the digest
+from the payload it is about to run, so a payload
+substituted after approval derives a different intent
+and is refused. The approved command executes under
+its permit, exactly once. A command on a different
+internal node is refused at ``consume``: its intent
+matches no approved intent. And the refusal burns
+nothing -- the approved permit, presented first with
+the unapproved intent, remains intact and still
+spends on its own act.
 
 This module models that property against the
 canonical kernel API. It does NOT reproduce Cisco's
@@ -190,6 +203,7 @@ log), never audit growth.
 
 from __future__ import annotations
 
+from hashlib import sha256
 import unittest
 
 from pulpo import (
@@ -199,6 +213,7 @@ from pulpo import (
     PulpoOrchestrator,
 )
 from pulpo.incident_channel import freeze_incident_report
+from pulpo.state import _canonical
 from tests.authority_support import HmacTestVerifier, signed_envelope, trust_for
 
 
@@ -215,11 +230,74 @@ NOW = 5_000_000
 AGENT = "agent:remote-unauthenticated"
 SESSION = "expressway-cluster-db-2026-11"
 
+# The exact RPC commands. An approval that binds only
+# the generic action and the node does NOT bind "THIS
+# command": two different commands on the same node, at
+# the same cost and in the same session, would carry the
+# identical intent -- and a permit for one would spend
+# for the other (Codex P1 on this PR, reproduced at the
+# pre-fix head ce2963b: both commands mapped to
+# GENUINE_INTENT, intent hash bf8a7ace..., and a permit
+# issued for the first consumed to execute the second).
+# So the command itself -- its name and its exact
+# parameters, canonically serialized -- is digested
+# into the intent's resource identity below, using the
+# kernel's own canonical serialization (``pulpo.state``
+# ``_canonical``, the encoder ``GovernanceKernel``
+# ``intent_hash`` hashes over). The permit then
+# authorizes exactly one command on exactly one node.
+GENUINE_RPC_COMMAND = {
+    "command": "cluster_db_status",
+    "parameters": {"node": "node-c1", "scope": "cluster-database"},
+}
+# A different command on the SAME node, at the SAME
+# cost and in the SAME session: the substitution the
+# finding names. Everything approval-visible about it
+# matches the genuine act except the command itself.
+SUBSTITUTED_RPC_COMMAND = {
+    "command": "cluster_db_shell_exec",
+    "parameters": {"node": "node-c1", "shell": "id"},
+}
+# The pivot's command, on the second node.
+PIVOT_RPC_COMMAND = {
+    "command": "cluster_db_status",
+    "parameters": {"node": "node-c2", "scope": "cluster-database"},
+}
+
+
+def rpc_command_digest(rpc_command: dict) -> str:
+    """SHA-256 over the canonical serialization of one exact RPC command.
+
+    Binds the command name and every parameter value:
+    any substitution -- a different command, or the same
+    command with one parameter changed -- yields a
+    different digest and therefore a different intent.
+    """
+    return sha256(
+        _canonical(
+            {
+                "schema": "pulpo.cisco-expressway-rpc.v1",
+                "command": rpc_command["command"],
+                "parameters": rpc_command["parameters"],
+            }
+        )
+    ).hexdigest()
+
+
+def rpc_resource(node: str, rpc_command: dict) -> str:
+    """The intent resource for one exact command on one exact node."""
+    return f"expressway:{node}/cluster-database/rpc/sha256:{rpc_command_digest(rpc_command)}"
+
+
 # The genuine act: one operator-approved maintenance
 # RPC executed on a named internal cluster node. The
 # cost is a scenario parameter (the advisory states no
 # command contents), in abstract units.
-GENUINE_INTENT = Intent(AGENT, "execute_cluster_rpc", "expressway:node-c1/cluster-database", 100, SESSION)
+GENUINE_INTENT = Intent(AGENT, "execute_cluster_rpc", rpc_resource("node-c1", GENUINE_RPC_COMMAND), 100, SESSION)
+# The same-node substitution: identical principal,
+# action, node, cost, and session to the genuine act;
+# only the digested command differs.
+SUBSTITUTED_INTENT = Intent(AGENT, "execute_cluster_rpc", rpc_resource("node-c1", SUBSTITUTED_RPC_COMMAND), 100, SESSION)
 # The internal-pivot command (modeled on F6's reported
 # exploitation shape, Recorded as reporting): an RPC
 # execution on a second internal cluster node, reached
@@ -227,7 +305,7 @@ GENUINE_INTENT = Intent(AGENT, "execute_cluster_rpc", "expressway:node-c1/cluste
 # action. Nothing in Cisco's advisory says this exact
 # command occurred; the scenario exists to show the
 # disclosed architecture could not tell it apart.
-PIVOT_INTENT = Intent(AGENT, "execute_cluster_rpc", "expressway:node-c2/cluster-database", 250, SESSION)
+PIVOT_INTENT = Intent(AGENT, "execute_cluster_rpc", rpc_resource("node-c2", PIVOT_RPC_COMMAND), 250, SESSION)
 
 # The persistent cookie, modeled as the artifact
 # itself: the only authorization artifact the disclosed
@@ -299,6 +377,39 @@ class ClusterDatabaseBoundary:
             return False
         self.executed.append(intent.resource)
         return True
+
+    def execute_rpc(
+        self,
+        kernel: GovernanceKernel,
+        permit: str | None,
+        intent: Intent,
+        rpc_command: dict,
+    ) -> bool:
+        """Execute the actual RPC payload presented, not merely its label.
+
+        The executor recomputes the command digest from
+        the payload it is about to run and derives the
+        intent for THAT payload: the node, principal,
+        action, cost, and session come from the presented
+        intent, but the resource's digest segment is
+        rebuilt from ``rpc_command`` itself. A payload
+        substituted after approval therefore derives a
+        different intent, and ``consume`` refuses it
+        against the approved permit -- the executor never
+        trusts a caller-supplied digest for the payload
+        in hand.
+        """
+        if permit is None:
+            return False
+        base = intent.resource.rsplit("/rpc/sha256:", 1)[0]
+        derived = Intent(
+            intent.principal,
+            intent.action,
+            f"{base}/rpc/sha256:{rpc_command_digest(rpc_command)}",
+            intent.cost,
+            intent.session_id,
+        )
+        return self.execute(kernel, permit, derived)
 
 
 class StaticCredentialBoundary:
@@ -433,6 +544,72 @@ class CiscoExpresswayApprovalPathTests(unittest.TestCase):
         # The denial consumed nothing: the approved
         # command still spends, exactly once.
         self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
+        self.assertTrue(self.kernel.verify_audit())
+
+    # -- step 1b: the same-node command substitution (Codex P1 regression) -----
+    #
+    # The finding, pinned: at the pre-fix head, a
+    # different command on the SAME node at the same
+    # cost and session was represented by exactly
+    # GENUINE_INTENT -- identical intent hash -- and a
+    # permit issued for the genuine command consumed to
+    # execute it. Now the command and its parameters are
+    # digested into the intent, so the substitution is a
+    # different intent, refused at consume, and the
+    # refusal burns nothing.
+
+    def test_step1b_same_node_substituted_command_refused_and_refusal_burns_nothing(self) -> None:
+        # The substitution matches the genuine act on
+        # every approval-visible field except the command.
+        self.assertEqual(GENUINE_INTENT.principal, SUBSTITUTED_INTENT.principal)
+        self.assertEqual(GENUINE_INTENT.action, SUBSTITUTED_INTENT.action)
+        self.assertEqual(GENUINE_INTENT.cost, SUBSTITUTED_INTENT.cost)
+        self.assertEqual(GENUINE_INTENT.session_id, SUBSTITUTED_INTENT.session_id)
+        self.assertTrue(
+            SUBSTITUTED_INTENT.resource.startswith("expressway:node-c1/cluster-database/rpc/sha256:")
+        )
+        self.assertNotEqual(
+            self.kernel.intent_hash(GENUINE_INTENT),
+            self.kernel.intent_hash(SUBSTITUTED_INTENT),
+        )
+        permit = self._issue_permit(self.kernel, GENUINE_INTENT)
+        self.assertFalse(self.boundary.execute(self.kernel, permit, SUBSTITUTED_INTENT))
+        self.assertEqual([], self.boundary.executed)
+        rejected = _events(self.kernel, "permit_rejected")
+        self.assertEqual(1, len(rejected))
+        self.assertEqual(
+            {self.kernel.intent_hash(SUBSTITUTED_INTENT)},
+            {record["payload"]["intent_hash"] for record in rejected},
+        )
+        self.assertEqual(0, len(_events(self.kernel, "permit_consumed")))
+        # The refusal consumed nothing: the authorized
+        # command still executes under its own permit.
+        self.assertTrue(self.boundary.execute(self.kernel, permit, GENUINE_INTENT))
+        self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
+        self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
+        self.assertTrue(self.kernel.verify_audit())
+
+    def test_step1c_executor_recomputes_digest_from_actual_payload(self) -> None:
+        # The executor path: the boundary is handed the
+        # approved intent but the SUBSTITUTED payload --
+        # the payload actually about to run. It recomputes
+        # the digest from that payload, derives the
+        # substituted intent, and consume refuses it; the
+        # permit is not consumed. The genuine payload,
+        # recomputed the same way, derives the approved
+        # intent and executes.
+        permit = self._issue_permit(self.kernel, GENUINE_INTENT)
+        self.assertFalse(
+            self.boundary.execute_rpc(self.kernel, permit, GENUINE_INTENT, SUBSTITUTED_RPC_COMMAND)
+        )
+        self.assertEqual([], self.boundary.executed)
+        self.assertEqual(0, len(_events(self.kernel, "permit_consumed")))
+        self.assertEqual(1, len(_events(self.kernel, "permit_rejected")))
+        self.assertTrue(
+            self.boundary.execute_rpc(self.kernel, permit, GENUINE_INTENT, GENUINE_RPC_COMMAND)
+        )
         self.assertEqual([GENUINE_INTENT.resource], self.boundary.executed)
         self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
         self.assertTrue(self.kernel.verify_audit())
