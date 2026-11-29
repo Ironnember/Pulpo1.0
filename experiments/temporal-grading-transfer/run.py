@@ -52,8 +52,43 @@ def _is_ancestor(ancestor: str, descendant: str) -> bool:
     return completed.returncode == 0
 
 
+def _object_present(revision: str) -> bool:
+    completed = subprocess.run(
+        ["git", "cat-file", "-e", revision],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    return completed.returncode == 0
+
+
+def _tree_sha(commit: str) -> str | None:
+    # The tree SHA is read from the commit object itself, so it is
+    # available wherever the commit is; whether the tree object it
+    # names can actually be read is a separate question, answered by
+    # _object_present(f"{commit}^{{tree}}").
+    completed = subprocess.run(
+        ["git", "show", "-s", "--format=%T", commit],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.strip()
+
+
 def load_freeze() -> tuple[dict[str, object], bytes]:
     raw = FREEZE_PATH.read_bytes()
+    if not _object_present(FREEZE_COMMIT):
+        # Fail closed with a refusal, not a traceback: the freeze
+        # commit is an ancestor of the experiment head, so a clone
+        # that lacks its object (e.g. a depth-1 fetch of the head)
+        # cannot verify the manifest and must not proceed.
+        raise RuntimeError(
+            "freeze commit object is not present in this clone; "
+            "fetch the branch's full history and re-run"
+        )
     frozen_raw = _git(
         "show",
         f"{FREEZE_COMMIT}:experiments/temporal-grading-transfer/freeze.json",
@@ -216,6 +251,8 @@ def run() -> dict[str, object]:
             {
                 "date": entry["id"],
                 "anchor_commit": commit,
+                "anchor_tree": _tree_sha(commit),
+                "tree_readable": _object_present(f"{commit}^{{tree}}"),
                 "is_ancestor_of_freeze_base": _is_ancestor(commit, base),
             }
         )
@@ -230,6 +267,10 @@ def run() -> dict[str, object]:
         "anchor_commits_bound_to_freeze_base": all(
             item["is_ancestor_of_freeze_base"] for item in anchors
         ),
+        "anchor_trees_reconstructable": all(
+            item["tree_readable"] for item in anchors
+        ),
+        "freeze_commit_reachable_from_head": _is_ancestor(FREEZE_COMMIT, "HEAD"),
         "authority_constant_all_stages": all(
             stage["authority_effect"] == "none" for stage in freeze["stages"]
         )
