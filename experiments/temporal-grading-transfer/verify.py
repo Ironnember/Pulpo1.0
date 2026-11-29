@@ -73,10 +73,18 @@ def verify_fixture(freeze: dict) -> dict:
     assert census["clean"] == expected["naive_clean"], "naive clean count mismatch"
     assert census["total"] == expected["total_cells"], "total cell count mismatch"
 
-    # Tolerance robustness, as frozen: every clean cell has delta 0 and
-    # every divergent cell has |delta| >= 0.5, so no cell falls strictly
-    # between the +/-0.3 and +/-0.5 tolerances and the divergent set is
-    # identical under either bound.
+    # Tolerance robustness, corrected under the PR #429 fix pass (see
+    # REPORT.md, "Corrections recorded by the PR #429 fix pass"). The
+    # clean rule is inclusive everywhere it is stated (the runner's
+    # abs(delta) <= tolerance), so divergence at any tolerance T is
+    # |delta| > T. No cell falls strictly between the +/-0.3 and
+    # +/-0.5 tolerances; the only cells whose status changes at the
+    # looser bound are the two sitting exactly on it, |delta| = 0.5
+    # (Kernel and Team, 2026-08-29), which transfer clean at +/-0.5
+    # for 18 of 21. The frozen wording claimed the census changes by
+    # zero cells at +/-0.5; that held only under an exclusive
+    # >= 0.5 divergence predicate, which contradicted the stated
+    # inclusive rule and has been corrected here.
     band = [
         cell
         for cell in cells
@@ -91,10 +99,20 @@ def verify_fixture(freeze: dict) -> dict:
     divergent_at_half = {
         (str(cell["date"]), str(cell["row"]))
         for cell in cells
-        if abs(float(cell["t1"]) - float(cell["t0"])) >= 0.5
+        if abs(float(cell["t1"]) - float(cell["t0"])) > 0.5
     }
-    assert divergent_at_freeze == divergent_at_half, (
-        "divergent set changes at the +/-0.5 tolerance"
+    boundary = {
+        (str(cell["date"]), str(cell["row"]))
+        for cell in cells
+        if abs(float(cell["t1"]) - float(cell["t0"])) == 0.5
+    }
+    assert divergent_at_freeze - divergent_at_half == boundary, (
+        "cells other than the |delta| = 0.5 boundary cells change "
+        "status at the +/-0.5 tolerance"
+    )
+    assert _census(cells, 0.5)["clean"] == census["clean"] + len(boundary), (
+        "clean count at the +/-0.5 tolerance is not the frozen-tolerance "
+        "count plus the boundary cells"
     )
 
     refused = [cell for cell in cells if cell["t3"]["outcome"] == "refused"]
@@ -167,7 +185,7 @@ def run() -> dict:
             "frozen cell grid is exactly 7 rows x 3 dates with no duplicates",
             "divergence classification is consistent with the frozen deltas",
             "census recomputes independently to a=2, b=2, c=16, d=1 and naive clean 16/21",
-            "no cell falls between the +/-0.3 and +/-0.5 tolerances; the divergent set is identical under either bound",
+            "no cell falls strictly between the +/-0.3 and +/-0.5 tolerances; at the inclusive +/-0.5 bound exactly the two |delta| = 0.5 boundary cells (Kernel and Team, 2026-08-29) transfer clean, for 18 of 21 — the frozen robustness wording overstated this and is corrected in REPORT.md",
             "exactly one refusal (Team, 2026-08-29) and it carries no grade",
             "exactly three demotions, all Differentiation",
             "every non-refused contract grade equals its T0 grade",
