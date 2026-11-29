@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 import importlib.util
 from pathlib import Path
+import subprocess
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,6 +136,81 @@ class TemporalGradingTransferTests(unittest.TestCase):
         cell["t3"]["grade"] = 2.5
         with self.assertRaisesRegex(AssertionError, "refused cell carries a grade"):
             verifier.verify_fixture(freeze)
+
+    # --- PR #429 fix pass: Codex P1 regressions ---
+
+    def test_freeze_commit_is_reachable_from_head(self):
+        # Codex P1 (PRRT_kwDOUBywws69JSUi): the runner depends on the
+        # freeze commit object, so the freeze commit must stay
+        # reachable from the reviewed head. (On this PR it is the
+        # head's direct parent; this test makes any future history
+        # rewrite that orphans it fail loudly.)
+        completed = subprocess.run(
+            [
+                "git",
+                "merge-base",
+                "--is-ancestor",
+                runner.FREEZE_COMMIT,
+                "HEAD",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(0, completed.returncode)
+        self.assertTrue(self.result["success"]["freeze_commit_reachable_from_head"])
+
+    def test_missing_freeze_object_refuses_cleanly(self):
+        # In a depth-1 fetch of the head the freeze object is absent;
+        # load_freeze must refuse with a RuntimeError, not die with an
+        # unhandled CalledProcessError from git show.
+        with mock.patch.object(runner, "FREEZE_COMMIT", "0" * 40):
+            with self.assertRaisesRegex(RuntimeError, "not present in this clone"):
+                runner.load_freeze()
+
+    def test_anchor_trees_are_reconstructable(self):
+        # Codex P1 (PRRT_kwDOUBywws69JSUk): ancestry alone binds an
+        # anchor only to the commit graph. The runner must also show
+        # each anchor's tree can actually be read, and bind the exact
+        # tree SHA into the result.
+        for anchor in self.result["anchors"]:
+            with self.subTest(date=anchor["date"]):
+                self.assertTrue(anchor["tree_readable"])
+                self.assertTrue(anchor["anchor_tree"])
+        self.assertTrue(self.result["success"]["anchor_trees_reconstructable"])
+
+    def test_unreadable_tree_reports_absent(self):
+        self.assertFalse(runner._object_present(f"{'0' * 40}^{{tree}}"))
+
+    def test_tolerance_boundary_cells(self):
+        # Codex P1 (PRRT_kwDOUBywws69JSUj): the clean rule is
+        # inclusive (abs(delta) <= tolerance), so at +/-0.5 exactly
+        # the two |delta| = 0.5 cells join the clean set — 18 of 21,
+        # not the frozen wording's "changes by zero cells".
+        cells = self.freeze["cells"]
+
+        def divergent(tolerance):
+            return {
+                (cell["date"], cell["row"])
+                for cell in cells
+                if abs(float(cell["t1"]) - float(cell["t0"])) > tolerance
+            }
+
+        boundary = {
+            (cell["date"], cell["row"])
+            for cell in cells
+            if abs(float(cell["t1"]) - float(cell["t0"])) == 0.5
+        }
+        self.assertEqual(
+            {("2026-08-29", "Kernel"), ("2026-08-29", "Team")}, boundary
+        )
+        self.assertEqual(divergent(0.3) - divergent(0.5), boundary)
+        clean_at_half = sum(
+            1
+            for cell in cells
+            if abs(float(cell["t1"]) - float(cell["t0"])) <= 0.5
+        )
+        self.assertEqual(18, clean_at_half)
 
 
 if __name__ == "__main__":

@@ -50,8 +50,13 @@ within **±0.3** of T0. Composites are reported for shape only and are
 never scored — PR #38 scored controls, not averages, and the T1 result
 below is the reason: naive transfer's composite error is small
 (−0.3, −0.3, −0.2) while its cell error is large (5 of 21 cells, up to
-2.0 points, in both directions). The census is robust to the tolerance:
-every clean cell has Δ = 0 and every divergent cell has |Δ| ≥ 0.5.
+2.0 points, in both directions). The census is insensitive to the
+tolerance in one precise sense: no cell falls strictly between the
+±0.3 and ±0.5 bounds, so the only cells whose status changes at the
+looser bound are the two sitting exactly on it (|Δ| = 0.5), which
+transfer clean at ±0.5 under the inclusive rule — 18 of 21. (This
+sentence corrects the frozen robustness wording; see "Corrections
+recorded by the PR #429 fix pass", item 1.)
 
 ## Results
 
@@ -143,7 +148,9 @@ cells (it does not consult the runner) and cross-checks the runner's
 output against its own recomputation. It asserts: the exact 7×3 cell
 grid; classification consistent with the frozen deltas; census
 a=2/b=2/c=16/d=1 and naive clean 16/21; tolerance robustness (no cell
-between the ±0.3 and ±0.5 bounds); exactly one refusal, carrying no
+strictly between the ±0.3 and ±0.5 bounds, and exactly the two
+|Δ| = 0.5 boundary cells changing status at the looser bound);
+exactly one refusal, carrying no
 grade; exactly three demotions, all Differentiation; every non-refused
 contract grade equal to its T0 grade; frozen composites matching the
 row means; and `authority_effect: none` in the freeze and every stage.
@@ -163,7 +170,9 @@ Verified within the experiment harness:
   frozen divergent cells, at the price of one refusal and three
   demotions;
 - every anchor commit is a real commit in this repository, bound as an
-  ancestor of the freeze base (`f734c97e`);
+  ancestor of the freeze base (`f734c97e`), with its exact tree SHA
+  recorded in the runner output and its tree required to be readable
+  (fix pass, item 2 below);
 - authority effect remains `none` in every stage.
 
 ## The boundary the evidence does not prove
@@ -203,6 +212,63 @@ Verified within the experiment harness:
    before its census is quoted — it is a single-grader reconstruction
    grading a single-grader scale. Proposed: a second human or agent
    grader, or Arthur's Stage 0 rerun machinery once it exists.
+
+## Corrections recorded by the PR #429 fix pass (2026-11-28)
+
+The corrections above are proposed, not applied. The three corrections
+below were **applied** — to the runner, the verifier, and this report —
+under the Codex review of this PR (three P1 findings), each reproduced
+firsthand before it was fixed. `freeze.json` and `FROZEN_CONTRACT.md`
+are frozen and are **not** edited; where their wording is superseded,
+the correction lives here. Authority effect of every change: none. No
+frozen grade, census value at the scored tolerance, or verdict changes.
+
+1. **Tolerance robustness was overstated (Codex P1, `verify.py`).**
+   The frozen wording — in `freeze.json` (`scoring.tolerance_robustness`),
+   in `FROZEN_CONTRACT.md`, and in this report's original scoring
+   paragraph — claimed that at ±0.5 "the census changes by zero cells:
+   every clean cell has delta 0 and every divergent cell has
+   |delta| >= 0.5". That is true only under an *exclusive* divergence
+   predicate at 0.5, while the stated clean rule is inclusive
+   (`abs(delta) <= tolerance`, as the runner applies it). Under the
+   inclusive rule the two cells with |Δ| exactly 0.5 — Kernel and
+   Team, both 2026-08-29 — transfer clean at ±0.5: **18 of 21 clean,
+   census a=1/b=2/c=18/d=0**. Reproduced by direct recomputation from
+   the frozen cells, and by showing the verifier's assertion passed
+   only because its ±0.5 set was built with `>= 0.5`. `verify.py` now
+   uses the inclusive predicate throughout and asserts the true
+   statement: no cell falls strictly between the bounds, and exactly
+   the boundary cells change status. The scored ±0.3 result is
+   untouched: 16 of 21, census a=2/b=2/c=16/d=1.
+2. **Anchor binding was ancestry-only (Codex P1, `run.py`).** The
+   runner checked that each anchor commit is an ancestor of the freeze
+   base — a commit-graph fact — but never that the anchor's historical
+   state can be reconstructed. Reproduced in a treeless partial clone
+   (`--filter=tree:0`, lazy fetch disabled) where
+   `git ls-tree 2bad0db…` fails yet the runner still reported
+   `all_success_conditions_met: true`, consuming only the grades
+   embedded in `freeze.json`. The runner now records each anchor's
+   exact tree SHA, requires the tree object to be readable
+   (`anchor_trees_reconstructable`), and fails that condition — an
+   honest refusal in the result, not a silent pass — when it is not.
+   In the same environment the fixed runner reports the condition
+   false and all others true.
+3. **Freeze-commit reachability (Codex P1, `run.py`) — premise not
+   reproduced; residual defect fixed.** The finding stated the freeze
+   commit `f9b9f796…` is a sibling, not an ancestor, of the reviewed
+   commit `43a74dc…`. Checked against the repository (**Verified** via
+   the GitHub API and the local graph): the freeze commit is the
+   reviewed head's **direct parent** (`32f40f22…` ← `f9b9f796…` ←
+   `f734c97e…`), and no commit `43a74dc…` exists in this repository —
+   so a normal fresh clone transfers the freeze object and the runner
+   works end-to-end (verified from a fresh clone under this fix pass).
+   The residual defect underneath the finding is real, and was
+   reproduced: in a depth-1 fetch of the head the freeze object is
+   absent and `load_freeze()` died with an unhandled
+   `CalledProcessError`. It now refuses cleanly with a `RuntimeError`
+   naming the missing object, and the runner reports a
+   `freeze_commit_reachable_from_head` success condition, with a
+   regression test keeping the freeze commit reachable from HEAD.
 
 ## Claim classification
 
