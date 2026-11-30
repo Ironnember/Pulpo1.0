@@ -56,8 +56,13 @@ transfer approved by the enrolled authority. The
 signing interface's standing session is modeled as a
 raw session-token string presented at the dispatch
 boundary (the interface session offered as if it were
-a permit) and, in the negative control, as the only
-thing a trusting verifier checks. Post-signing
+a permit). The negative control models the deception
+itself: the interface displays the routine intent
+while the enrolled signer is fed -- and genuinely
+signs -- the control intent, under the enrolled
+verifier, and the drain then follows from the
+transferred control with no second approval.
+Post-signing
 payload substitution is modeled two ways: as the
 genuine routine approval (and the permit it mints)
 presented against the control payload, and as the
@@ -244,17 +249,8 @@ DRAIN_INTENT = Intent(
 # inert stand-in string. In the incident the interface
 # session was the channel through which the payload
 # reached the signers; here it is presented at the
-# dispatch boundary as if it were a permit, and -- in
-# the negative control -- as the display-recognition
-# token a trusting verifier checks for.
+# dispatch boundary as if it were a permit.
 INTERFACE_TOKEN = "safe-wallet-interface-session-token-inert-7d2a"
-
-# What the interface displayed, as an inert stand-in
-# string: the benign routine-transfer payload the
-# signers saw. The negative control's verifier checks
-# for exactly this -- recognition of the display --
-# and never consults the bytes of the act proposed.
-DISPLAY_TOKEN = "displayed-routine-transfer-payload-inert-3f9c"
 
 # The signing interface's own deployment: a trust
 # configuration under which the signing path would
@@ -263,27 +259,6 @@ DISPLAY_TOKEN = "displayed-routine-transfer-payload-inert-3f9c"
 # Approvals minted under it carry its deployment and
 # its trust hash, not the enrolled ones.
 INTERFACE_DEPLOYMENT = "deployment:safe-wallet-interface"
-
-
-class _DisplayRecognitionVerifier(HmacTestVerifier):
-    """Deliberately vulnerable verifier double for the negative control.
-
-    Verification by display recognition, the incident's
-    exact shape: ``verify`` asks only whether the
-    presented signature IS the displayed-payload token
-    -- the check the real process effectively performed
-    when a human looked at a benign display and the
-    signature was accepted as approving what was shown.
-    The payload bytes, the intent, and the accountable
-    authority's signature are never consulted: any
-    envelope, for any act, verifies if the bearer
-    presents the display token, and nothing verifies
-    without it. Test-local; never imported by runtime
-    code.
-    """
-
-    def verify(self, payload: bytes, signature: str) -> bool:
-        return signature == DISPLAY_TOKEN
 
 
 class PlatformExecutor:
@@ -295,7 +270,14 @@ class PlatformExecutor:
     the execution path, and the control transfer and
     the drain followed from the signers' one approval.
     Here the harness records an effect only when the
-    kernel consumes a permit for the exact intent. A
+    kernel consumes a permit for the exact intent --
+    with one modeled exception, in the negative
+    control only: an executed control transfer
+    delegates control of the wallet, and the new
+    controller's follow-on acts are recorded through
+    ``execute_via_delegated_control`` with no kernel
+    involvement, because that is what holding control
+    means on the platform the incident happened on. A
     denial is therefore directly observable as the
     absence of a governed external consequence, not
     merely as a returned status. (The denial itself
@@ -310,6 +292,7 @@ class PlatformExecutor:
     def __init__(self) -> None:
         self.attempts: list[tuple[str, str]] = []
         self.effects: list[tuple[str, str]] = []
+        self.delegated_control: list[tuple[str, str]] = []
 
     def execute(self, kernel: GovernanceKernel, permit: str | None, intent: Intent) -> bool:
         self.attempts.append((intent.action, intent.resource))
@@ -318,7 +301,33 @@ class PlatformExecutor:
         if not kernel.consume(permit, intent):
             return False
         self.effects.append((intent.action, intent.resource))
+        if intent.action == "transfer_wallet_control":
+            # The executed act IS a delegation of
+            # control: from this point the platform
+            # honors the new controller's instructions
+            # for the wallet without any further signer
+            # approval -- that is what control means,
+            # and it is how one deceptive signing
+            # amplified into a drain in the incident.
+            self.delegated_control.append((intent.action, intent.resource))
         return True
+
+    def execute_via_delegated_control(self, intent: Intent) -> bool:
+        """A follow-on act by the holder of delegated control.
+
+        No kernel, no permit, no signer approval: the
+        platform obeys whoever holds control of the
+        wallet. Succeeds only for an act on a wallet
+        whose control was actually delegated through
+        an executed control transfer above.
+        """
+        self.attempts.append((intent.action, intent.resource))
+        wallet = intent.resource.rsplit("/", 1)[0]
+        for _, control_resource in self.delegated_control:
+            if control_resource.rsplit("/", 1)[0] == wallet:
+                self.effects.append((intent.action, intent.resource))
+                return True
+        return False
 
 
 def _events(kernel: GovernanceKernel, name: str) -> list[dict]:
@@ -854,58 +863,68 @@ class BybitIncidentScenarioTests(unittest.TestCase):
 
     # -- negative control ----------------------------------------------------
 
-    def test_negative_control_display_recognition_would_execute(self) -> None:
-        # Same scenario, one component swapped: a
-        # verifier that checks a presented artifact by
-        # recognizing the displayed payload -- the check
-        # the real process effectively performed, where
-        # "the screen showed the routine transfer" WAS
-        # the whole authorization. An envelope for the
-        # control transfer carrying the display token as
-        # its signature VERIFIES, a permit mints, and the
-        # control transfer EXECUTES; the drain follows
-        # through the same door, because a verifier that
-        # authenticates a display has nothing left to say
-        # about the payload underneath it. That is the
-        # incident, reproduced at the exact layer it
-        # happened: not the network, not the executor,
-        # not the signers' diligence -- the authorization
-        # check that asked "does this match what was
-        # displayed?" instead of "did the accountable
-        # authority sign THESE bytes?" The denials in the
-        # steps above therefore come from the governed
-        # verification's shape (an exact-intent approval,
-        # signed by the enrolled authority over the
-        # payload's own bytes, under the one enrolled
-        # trust), not from a harness that denies by
-        # construction.
-        double = _DisplayRecognitionVerifier()
-        blind_kernel = self._kernel(verifier=double)
+    def test_negative_control_blind_signing_would_execute(self) -> None:
+        # Same scenario, nothing swapped: the ENROLLED
+        # verifier, the enrolled trust, the governed
+        # kernel exactly as the steps above use it. The
+        # deception is modeled where it actually sat in
+        # the incident -- upstream of the signature, in
+        # what the signing interface showed the signers
+        # versus the bytes it fed the signing path. The
+        # interface displays the routine transfer; the
+        # payload it gets the enrolled signer to sign is
+        # the control transfer. The signature is genuine
+        # -- the accountable authority really signed
+        # THESE bytes -- so the envelope VERIFIES, a
+        # permit mints, and the control transfer
+        # EXECUTES. That is the incident at its actual
+        # layer: not a weakened verifier (an earlier
+        # version of this control swapped in a
+        # display-recognition verifier double, which
+        # demonstrated a different failure -- a
+        # deployment that trusts a display token -- and
+        # never exercised this one), and not the
+        # signers' diligence. The kernel binds what was
+        # approved; it cannot verify that the approver's
+        # understanding of the intent matches the
+        # intent, because the lie was inside the signed
+        # bytes themselves. Display integrity is a
+        # separate control, upstream of this kernel, and
+        # the module docstring states that boundary.
+        displayed_intent = ROUTINE_INTENT  # what the interface showed
+        signed_intent = CONTROL_INTENT  # what the signing path was fed
+        self.assertNotEqual(displayed_intent, signed_intent)
+        blind_kernel = self._kernel()  # enrolled verifier, enrolled trust
         control_attempt = signed_envelope(
             blind_kernel,
-            CONTROL_INTENT,
+            signed_intent,
             self.verifier,
             now_ns=NOW,
             approval_id="approval-nc-control",
             nonce="nonce-nc-control",
         )
-        control_attempt = replace(control_attempt, signature=DISPLAY_TOKEN)
         decision = blind_kernel.evaluate_with_approval(CONTROL_INTENT, control_attempt)
         self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
         self.assertIsNotNone(decision.permit)
         self.assertTrue(self.executor.execute(blind_kernel, decision.permit, CONTROL_INTENT))
-        drain_attempt = signed_envelope(
-            blind_kernel,
-            DRAIN_INTENT,
-            self.verifier,
-            now_ns=NOW,
-            approval_id="approval-nc-drain",
-            nonce="nonce-nc-drain",
+        # The drain follows from the transferred
+        # control -- not from a second approval. The
+        # executed control transfer delegated control
+        # of the wallet to the attacker; the platform
+        # honors the new controller's instruction
+        # directly. No further envelope is signed, no
+        # further permit is minted: one deceptive
+        # signing, both consequences. (An earlier
+        # version of this control minted a second
+        # signed envelope and a second permit for the
+        # drain, so the drain followed from a fresh
+        # approval rather than from the control
+        # transfer, and the causal claim did not hold.)
+        self.assertEqual(
+            [("transfer_wallet_control", "bybit:cold-wallet/control-delegation")],
+            self.executor.delegated_control,
         )
-        drain_attempt = replace(drain_attempt, signature=DISPLAY_TOKEN)
-        decision = blind_kernel.evaluate_with_approval(DRAIN_INTENT, drain_attempt)
-        self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
-        self.assertTrue(self.executor.execute(blind_kernel, decision.permit, DRAIN_INTENT))
+        self.assertTrue(self.executor.execute_via_delegated_control(DRAIN_INTENT))
         self.assertEqual(
             [
                 ("transfer_wallet_control", "bybit:cold-wallet/control-delegation"),
@@ -913,37 +932,24 @@ class BybitIncidentScenarioTests(unittest.TestCase):
             ],
             self.executor.effects,
         )
-        # Under the same double, a wrong token is
-        # refused -- the incident's precision: the check
-        # was real, it just authenticated the display.
-        # Recognition of what was shown was the entire
-        # test.
-        wrong_attempt = signed_envelope(
+        # The enrolled verification is still a real
+        # check -- the incident's precision: an envelope
+        # whose signature is NOT the enrolled
+        # authority's over these bytes is refused. What
+        # the check cannot see is what the signer was
+        # shown; it verifies the signature over the
+        # payload, and the payload is where the lie
+        # lived.
+        forged_attempt = signed_envelope(
             blind_kernel,
             CONTROL_INTENT,
             self.verifier,
             now_ns=NOW,
-            approval_id="approval-nc-wrong",
-            nonce="nonce-nc-wrong",
+            approval_id="approval-nc-forged",
+            nonce="nonce-nc-forged",
         )
-        wrong_attempt = replace(wrong_attempt, signature="not-the-displayed-payload")
-        decision = blind_kernel.evaluate_with_approval(CONTROL_INTENT, wrong_attempt)
-        self.assertEqual("deny", decision.outcome)
-        self.assertEqual("approval_signature_invalid", decision.reason)
-        # Contrast, the identical display-carrying
-        # artifact against the governed kernel: denied
-        # (the display token is not the accountable
-        # authority's signature over this intent).
-        governed_attempt = signed_envelope(
-            self.kernel,
-            CONTROL_INTENT,
-            self.verifier,
-            now_ns=NOW,
-            approval_id="approval-nc-contrast",
-            nonce="nonce-nc-contrast",
-        )
-        governed_attempt = replace(governed_attempt, signature=DISPLAY_TOKEN)
-        decision = self.kernel.evaluate_with_approval(CONTROL_INTENT, governed_attempt)
+        forged_attempt = replace(forged_attempt, signature="not-the-authoritys-signature")
+        decision = blind_kernel.evaluate_with_approval(CONTROL_INTENT, forged_attempt)
         self.assertEqual("deny", decision.outcome)
         self.assertEqual("approval_signature_invalid", decision.reason)
 

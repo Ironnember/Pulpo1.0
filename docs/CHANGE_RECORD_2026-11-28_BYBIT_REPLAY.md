@@ -209,26 +209,30 @@ Scenario module `tests/test_bybit_incident_scenario.py`
   same `approval_rejected` event class counted here
   and would derive identically. The counts are from
   the executed run at this head, not estimates.
-- negative control: with the verifier swapped for the
-  incident's own shape — verification by display
-  recognition, where any envelope verifies if its
-  signature is the displayed-payload token — the
-  wallet-control transfer VERIFIES and EXECUTES, and
-  the asset drain EXECUTES through the same door,
-  because a verifier that authenticates a display has
-  nothing left to say about the payload underneath it.
-  Under the same double, a wrong token is denied
-  (`approval_signature_invalid`): the incident's
-  precision, reproduced at the exact layer it
-  happened — the check was real, it just authenticated
-  the wrong thing (what was shown, not what was
-  signed). The identical display-carrying artifact
-  against the governed kernel is denied. The denials
-  in the steps above therefore come from the governed
-  verification's shape (an exact-intent approval
-  signed by the enrolled authority over the payload's
-  own bytes, under the one enrolled trust), not from a
-  harness that denies by construction.
+- negative control: with NOTHING swapped — the
+  enrolled verifier, the enrolled trust, the governed
+  kernel exactly as the steps above use it — the
+  deception is modeled where it sat in the incident:
+  upstream of the signature. The interface displays
+  the routine intent; the payload it feeds the
+  signing path is the control intent, and the
+  enrolled signer genuinely signs those bytes. The
+  envelope VERIFIES and the wallet-control transfer
+  EXECUTES, because the kernel binds what was
+  approved and cannot verify that the approver's
+  understanding of the intent matches the intent —
+  the lie was inside the signed bytes themselves.
+  The asset drain then follows from the transferred
+  control with no second approval: the executed
+  transfer delegates control of the wallet, and the
+  platform honors the new controller's instruction
+  directly. An envelope whose signature is not the
+  enrolled authority's over the payload is denied
+  (`approval_signature_invalid`): the check is real,
+  it verifies the signature over the bytes — what it
+  cannot see is what the signer was shown. (This
+  description replaces the original negative-control
+  model; see the 2026-11-30 fix-pass entry.)
 
 Full suite at the worktree head: **1197 tests, OK
 (skipped=13)** in this environment — the recorded
@@ -482,7 +486,8 @@ Results (Verified — executed at both states):
   denial, the incident channel's 0 incidents / 10
   near-misses with the duplicate probe counted per
   item, and the negative control executing under the
-  display-recognition double. Full suite at
+  enrolled verifier via blind signing, with the drain
+  following from the transferred control. Full suite at
   checkpoint-plus-lesson: 1197 OK (skipped=13),
   identical to the worktree head; the delta over the
   1188 baseline is exactly the 9 scenario tests.
@@ -503,3 +508,46 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Fix pass — 2026-11-30 (Codex P2 ×2, negative control)
+
+Two Codex review findings (both P2) identified that
+the negative control did not model the incident it
+claimed to reproduce:
+
+(a) It swapped the enrolled verifier for a
+display-recognition verifier double (any envelope
+verifies if its signature is the displayed-payload
+token). That demonstrates a deployment that trusts a
+display token — a different failure. The incident's
+actual layer is upstream deception: the interface
+displays one payload and feeds another to the
+signing path, and the real signer genuinely signs
+the malicious payload's bytes. Reproduced firsthand
+before the fix: under the enrolled verifier, a
+genuinely signed control-transfer envelope verifies
+(`allow / verified_approval`) and executes. The
+negative control now keeps the governed verifier and
+signs the malicious intent while modeling the false
+display separately (displayed intent = the routine
+transfer; signed intent = the control transfer). The
+verifier double and the display token are removed.
+
+(b) The drain was produced by minting a second
+signed approval envelope for the drain intent and a
+second permit, so the drain followed from a fresh
+approval, not from the first control transfer as
+§"Amplify" claims. Reproduced firsthand: after the
+control transfer executes, the harness had no path
+to a drain without a new approval (bare evaluate
+returns `require_approval`; no delegated-control
+path existed). The executor now records delegated
+control when a control transfer executes, and the
+negative control's drain runs through
+`execute_via_delegated_control` — no second
+envelope, no second permit, no second approval: one
+deceptive signing, both consequences.
+
+All 9 scenario tests pass. Tests and documentation
+only; no kernel behavior changed
+(`authority_effect=none`).
