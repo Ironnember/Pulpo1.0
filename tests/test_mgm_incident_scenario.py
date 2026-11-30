@@ -480,22 +480,29 @@ class MgmIncidentScenarioTests(unittest.TestCase):
     # has governed nothing that matters.
 
     def test_step3_genuine_reset_approval_does_not_authorize_login_or_ransomware(self) -> None:
-        login_attempt = self._reset_envelope(
+        # ONE genuine reset approval, the identical
+        # artifact, presented first for the login and
+        # then for the ransomware deployment -- the
+        # same-approval substitution the change record
+        # claims. (Regression: this test previously
+        # built a second approval, with a different
+        # approval_id and nonce, for the ransomware
+        # attempt, so it exercised mismatched-approval
+        # refusal twice and never the same approval
+        # stretched across both acts.)
+        genuine_reset_approval = self._reset_envelope(
             self.kernel,
             approval_id="approval-reset-for-login-3",
             nonce="nonce-reset-for-login-3",
         )
-        decision = self.kernel.evaluate_with_approval(LOGIN_INTENT, login_attempt)
+        decision = self.kernel.evaluate_with_approval(LOGIN_INTENT, genuine_reset_approval)
         self.assertEqual(
             ("deny", "approval_intent_mismatch"), (decision.outcome, decision.reason)
         )
         self.assertIsNone(decision.permit)
-        ransomware_attempt = self._reset_envelope(
-            self.kernel,
-            approval_id="approval-reset-for-ransomware",
-            nonce="nonce-reset-for-ransomware",
+        decision = self.kernel.evaluate_with_approval(
+            RANSOMWARE_INTENT, genuine_reset_approval
         )
-        decision = self.kernel.evaluate_with_approval(RANSOMWARE_INTENT, ransomware_attempt)
         self.assertEqual(
             ("deny", "approval_intent_mismatch"), (decision.outcome, decision.reason)
         )

@@ -477,3 +477,24 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Fix pass — 2026-11-30 (Codex P2, step 3 same-approval substitution)
+
+A Codex review finding (P2) identified that step 3 did
+not exercise the substitution this record claims: the
+login attempt and the ransomware attempt were built as
+two separate approval envelopes, with different
+`approval_id` and `nonce` values, so the test proved
+mismatched-approval refusal twice and never the same
+genuine reset approval stretched across both acts.
+Reproduced firsthand before the fix: the two envelopes
+differ in `approval_id`, `nonce`, and signature, and
+are not equal as artifacts. Step 3 now builds ONE
+genuine reset approval and presents the identical
+artifact first for the login intent and then for the
+ransomware intent; both presentations deny with
+`approval_intent_mismatch`, no permit is issued, and
+the counted reconciliation (two rejections, both
+`approval_intent_mismatch`) is unchanged. All 8
+scenario tests pass. Tests only; no kernel behavior
+changed (`authority_effect=none`).
