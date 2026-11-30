@@ -12,18 +12,36 @@ record. No production code is touched.
 
 ## 1. Invariant or failure addressed
 
-Incident (Recorded, from Coinbase's disclosure of May
-15, 2025, in its SEC Form 8-K and a same-day blog post):
-criminals bribed overseas support contractors, who used
-the customer-support systems they were legitimately
-allowed to use to copy customer data between December
-2024 and May 2025. Data on 69,461 customers was taken.
-The criminals demanded $20 million; Coinbase refused,
-fired the insiders, and posted a $20 million bounty.
-Impact (Verified, from Coinbase's own Form 8-K of May
-15, 2025): a preliminary estimate of $180 million to
-$400 million in remediation and voluntary customer
-reimbursement expenses.
+Incident (Recorded; the attributions are separated
+because the sources establish different parts of it).
+Coinbase's Form 8-K of May 15, 2025 establishes: on
+May 11, 2025 the company received an extortion email
+from a threat actor claiming data on certain customer
+accounts; the actor had paid multiple contractors or
+employees in support roles outside the United States
+to collect information from internal Coinbase systems
+they could access in order to perform their job
+responsibilities; the improper access had been
+detected in the previous months and the personnel
+terminated; the data taken was of the categories the
+8-K lists (contact data, masked Social Security and
+bank-account numbers, government-ID images, account
+data, limited corporate data) — no passwords, private
+keys, or access to customer funds. The same-day blog
+post adds: the data covered less than 1% of monthly
+transacting users; the demand was $20 million;
+Coinbase refused, fired the insiders, and posted a
+$20 million bounty. The exact affected count —
+69,461 customers — and the breach's start date of
+December 26, 2024 are NOT in the 8-K or the blog
+post; they come from Coinbase's later data-breach
+notification filed with the Maine Attorney General
+(May 2025). Impact (Recorded, from Coinbase's own
+Form 8-K of May 15, 2025): a preliminary estimate of
+$180 million to $400 million in remediation and
+voluntary customer reimbursement expenses — the
+company's own preliminary estimate, stated in the
+filing.
 
 Failure addressed: **access is not authority.** The
 support console treated an authenticated session as
@@ -263,8 +281,9 @@ Adversarial transformation review (eight passes per
   nothing (step 6).
 - Darken — worst credible bounded case: six months of
   quiet collection produced data on 69,461 customers
+  (Coinbase's Maine Attorney General notification)
   and a victim-estimated $180–400 million exposure
-  (Verified, Coinbase's 8-K). Inside the governed path
+  (Coinbase's 8-K). Inside the governed path
   the maximum consequence per approval remains the one
   authorized act; every unauthorized attempt produces
   audit records only — one per attempt on the
@@ -367,24 +386,32 @@ records it exactly as it stands.
 
 ## 6. Claim classification
 
-- Incident narrative (the bribery of overseas support
-  contractors, the use of legitimately accessible
-  support systems, the copying of data on 69,461
-  customers between December 2024 and May 2025, the
-  $20 million extortion demand and refusal, the
-  firings and the $20 million bounty): **Recorded**
-  (Coinbase's May 15, 2025 disclosure — Form 8-K and
-  same-day blog post).
+- Incident narrative, by source: the bribery of
+  overseas support contractors and the use of
+  legitimately accessible support systems:
+  **Recorded** (Coinbase's Form 8-K of May 15, 2025).
+  The $20 million extortion demand and refusal, the
+  firings and the $20 million bounty: **Recorded**
+  (Coinbase's same-day blog post, May 15, 2025; the
+  8-K states that money was demanded but gives no
+  amount). The copying of data on 69,461 customers
+  and the breach window from December 26, 2024:
+  **Recorded** (Coinbase's data-breach notification
+  to the Maine Attorney General, May 2025 — the
+  exact count and the start date appear in neither
+  the 8-K nor the blog post).
 - The $180 million to $400 million preliminary
   estimate of remediation and voluntary customer
-  reimbursement expenses: **Verified** (Coinbase's own
-  Form 8-K of May 15, 2025, as quoted by CoinDesk, The
-  Register, and Cointelegraph).
+  reimbursement expenses: **Recorded** (Coinbase's
+  own preliminary estimate, stated in its Form 8-K
+  of May 15, 2025; read directly in the filing —
+  a company-reported estimate, not independently
+  reproduced).
 - The 8-K's statement that the data came from
   "systems to which they had access in order to
   perform their job responsibilities": **Verified**
-  (the victim's own SEC filing, as quoted in the
-  sources above).
+  (the victim's own SEC filing, Item 1.05, read
+  directly).
 - Kernel behavior asserted by the scenario tests:
   **Verified** (executable evidence at the worktree
   head commit).
@@ -481,3 +508,45 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Fix pass — 2026-11-30 (Codex P2, attribution of the breach figures)
+
+A Codex review finding (P2) identified that the
+evidence attribution was not reproducible: §1
+attributed the incident narrative — including the
+exact figure of 69,461 customers — to Coinbase's
+May 15, 2025 Form 8-K and same-day blog post, but
+the 8-K contains no affected-customer count (it
+refers to information about "certain Coinbase
+customer accounts") and the blog post gives only
+"less than 1% of monthly transacting users."
+Verified against the primary sources before
+rewriting: the 8-K (Item 1.05, read in full)
+establishes the May 11, 2025 extortion email, the
+paid overseas support contractors/employees, the
+"systems to which they had access in order to
+perform their job responsibilities," the data
+categories, and the preliminary $180–$400 million
+expense estimate; it states a money demand but no
+amount. The $20 million demand, the refusal, the
+firings, and the $20 million bounty are from the
+same-day blog post. The exact count of 69,461
+affected customers and the breach start date of
+December 26, 2024 are from Coinbase's later
+data-breach notification filed with the Maine
+Attorney General (May 2025). §1, the §6 claim
+classification, the adversarial review's Darken
+entry, and the scenario module docstring now carry
+the separated attributions. One connected
+correction, made under the same claim-class
+discipline as PR #432's fix pass: the $180–$400
+million estimate was classified **Verified** on the
+basis of Coinbase's own filing; it is the company's
+own preliminary estimate, not independently
+reproduced, and is reclassified **Recorded** (its
+presence and wording in the 8-K were read directly
+in the filing). The verbatim 8-K quotation entry
+remains **Verified**, its basis now the filing read
+directly rather than secondary quotation.
+Documentation only; no kernel behavior changed
+(`authority_effect=none`).

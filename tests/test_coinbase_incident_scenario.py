@@ -6,19 +6,21 @@ copy data on 69,461 customers, which was then used
 in social-engineering theft and a $20 million
 extortion demand.
 
-Incident (Recorded, from Coinbase's disclosure of
-May 15, 2025, in its SEC Form 8-K and a same-day
-blog post): criminals bribed overseas support
-contractors, who used the customer-support systems
-they were legitimately allowed to use to copy
-customer data between December 2024 and May 2025.
-Data on 69,461 customers was taken. The criminals
-demanded $20 million; Coinbase refused, fired the
-insiders, and posted a $20 million bounty. Impact
-(Verified, from Coinbase's own Form 8-K of May 15,
-2025): a preliminary estimate of $180 million to
-$400 million in remediation and voluntary customer
-reimbursement expenses.
+Incident (Recorded; sources separated — the Form
+8-K of May 15, 2025 establishes the bribery of
+overseas support contractors and their use of
+support systems they could access for their jobs;
+the same-day blog post adds the $20 million demand,
+the refusal, the firings, and the $20 million
+bounty; the exact count of 69,461 customers and the
+December 26, 2024 start date come from Coinbase's
+later data-breach notification to the Maine
+Attorney General, and appear in neither the 8-K nor
+the blog post). Impact (Recorded, from Coinbase's
+own Form 8-K of May 15, 2025): a preliminary
+estimate of $180 million to $400 million in
+remediation and voluntary customer reimbursement
+expenses.
 
 The failure is an authorization failure with a
 single shape, the textbook one: access existed for
