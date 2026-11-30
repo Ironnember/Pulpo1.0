@@ -74,11 +74,14 @@ the remediation itself is the victim-side record.
 Unchanged. `authority_effect=none`. The change adds a
 test module only: no production surface is added,
 narrowed, or widened; no permit, policy, or state
-behavior changes. The module's deliberately vulnerable
-double (`_DisplayRecognitionVerifier`) exists solely as
-the negative control, is test-local, and is never
-imported by runtime code — the same pattern as the
-prior incident replays (PRs #346–#405 and successors).
+behavior changes. The negative control uses the
+enrolled verifier and the governed kernel unmodified;
+its only modeled deception is the signing interface's
+display (the routine intent shown, the control intent
+signed), which is test-local data, never imported by
+runtime code. (The original draft's verifier double
+was removed by the 2026-11-30 fix pass; see the
+fix-pass entry.)
 
 ## 3. Canonical state mutations introduced or exposed
 
