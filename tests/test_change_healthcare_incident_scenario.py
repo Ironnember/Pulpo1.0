@@ -23,7 +23,7 @@ cyberattack impact of $3.09 billion -- $2.223
 billion in direct response costs plus $867 million
 in business disruption (January 2025 earnings and
 the 2024 Form 10-K; company SEC reporting, claim
-class Verified). A $22 million ransom payment is
+class Recorded). A $22 million ransom payment is
 Recorded. The victim's own chief executive named
 the missing check -- the absence of MFA on the
 portal -- to Congress, on the record.

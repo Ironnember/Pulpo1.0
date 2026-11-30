@@ -31,7 +31,7 @@ a total 2024 cyberattack impact of **$3.09 billion
 — $2.223 billion in direct response costs plus
 $867 million in business disruption** (January
 2025 earnings reporting and the 2024 Form 10-K;
-company SEC reporting — claim class **Verified**).
+company SEC reporting — claim class **Recorded**).
 A $22 million ransom payment is **Recorded**.
 
 Theory check, answered directly: **yes** — the
@@ -403,9 +403,10 @@ records the behavior exactly as it stands.
   as reported; not independently re-derived here).
 - The $3.09 billion total 2024 impact ($2.223B
   direct response + $867M business disruption):
-  **Verified** (UnitedHealth Group's own SEC
+  **Recorded** (UnitedHealth Group's own SEC
   reporting — January 2025 earnings and the 2024
-  Form 10-K).
+  Form 10-K; the figure is the company's own
+  reporting, not independently reproduced here).
 - The $22 million ransom payment: **Recorded**.
 - The theory verdict in §1 (the victim's own record
   names a check that maps to a Pulpo mechanism —
@@ -503,3 +504,24 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint
 and at the worktree head; reuse of the lesson at a
 later commit still requires re-evaluation there.
+
+## Fix pass — 2026-11-30 (Codex P2, claim class of the $3.09B figure)
+
+A Codex review finding (P2) identified that the
+$3.09 billion total 2024 impact figure was classified
+**Verified** on the sole basis that it appears in
+UnitedHealth Group's own SEC reporting. Under
+`docs/CURRENT_STATE.md`, Verified is reserved for
+claims reproduced or supported by current
+executable/canonical evidence; a figure carried from
+the company's own reporting, not independently
+reproduced, is **Recorded**. The classification is
+corrected to **Recorded** in every place this change
+record and the scenario module state it (the §1
+summary, the claim-class list, and the test module
+docstring). The figure itself, its components
+($2.223B direct response + $867M business
+disruption), and its attribution to UnitedHealth
+Group's January 2025 earnings reporting and 2024
+Form 10-K are unchanged. Documentation only; no
+kernel behavior changed (`authority_effect=none`).
