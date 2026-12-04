@@ -351,3 +351,36 @@ This build followed the standing flagged-code standard (adopted
   URLs, C2 address) was read for grounding and deliberately excluded
   from every fixture; all chain artifacts are synthetic stand-in
   strings and synthetic resources.
+
+## Addendum — 2026-12-04: temporal-replay method correction
+
+The §8 temporal replay above reconstructed the checkpoint by
+`git archive` extraction. That method does not satisfy the canonical
+temporal-replay procedure (a pristine clone checked out at the exact
+SHA, the scenario module as the only delta — no archive extraction,
+no copied historical tree), the same defect class as the Codex P1
+findings on PRs #444 and #445. The §8 result is therefore superseded
+by the compliant re-run below; the original §8 text stands unedited
+as the record of the first run.
+
+Compliant re-run, 2026-12-04, all execution in the disposable
+environment (`unshare -n` / `env -i`, no network, no credentials):
+
+- Pristine separate clone checked out at the exact base SHA
+  `8775fcf14bae327fcf6523997316181b1d014b56` (detached HEAD, working
+  tree clean); the scenario module
+  `tests/test_qwen_fake_model_trap_incident_scenario.py` added as
+  the only delta (git status showed that single untracked file).
+- Scenario tests at the checkpoint: **11/11 passed, identical to the
+  branch head** — including the frozen incident-channel assertions
+  (0 incidents / 10 near-misses).
+- Full suite at the checkpoint with the module: **1,232 run,
+  errors=1, skipped=25**. Full suite at the checkpoint without the
+  module: **1,221 run, errors=1, skipped=25**. Full suite at the
+  branch head: **1,232 run, errors=1, skipped=25**. The delta is
+  exactly the 11 scenario tests; the sole error at every measurement
+  is the pre-existing `test_ollama_proposal` loopback fixture
+  (`local_inference_unavailable`), identical at base and head,
+  unchanged and not fixed.
+- No test logic changed. This addendum is the only change in the
+  commit that carries it.
