@@ -1330,16 +1330,9 @@ class DevGatingIncidentScenarioTests(unittest.TestCase):
         # reach. An envelope for the gated execution
         # carrying the environment key as its signature
         # VERIFIES, a permit mints, and the gated
-        # execution EXECUTES; the hook's write and its
-        # execution at two successive interpreter
-        # starts follow through the same door, and the
-        # second start is the incident's revocation
-        # failure in miniature: the double has no
-        # validity to end and no consume-time check to
-        # fail, so removing the package changes nothing
-        # -- there is nothing in this verification
-        # shape that a revocation could reach. The
-        # swapped remote stage executes too, because a
+        # execution EXECUTES; the hook's write and one
+        # hook execution follow through the same door.
+        # The swapped remote stage executes too, because a
         # verifier that authenticates the environment
         # has nothing left to say about content. That
         # is the incident, reproduced at the exact
@@ -1353,6 +1346,25 @@ class DevGatingIncidentScenarioTests(unittest.TestCase):
         # approval, signed by the enrolled authority,
         # under the one enrolled trust), not from a
         # harness that denies by construction.
+        #
+        # What this double arm does NOT claim: a second
+        # interpreter start after removal. An earlier
+        # version of this control minted a FRESH permit
+        # for that second start (a new keyed envelope,
+        # evaluated at the same unchanged clock, with no
+        # removal or validity transition performed at
+        # all), which proved only that two newly approved
+        # executions succeed -- not that the hook survives
+        # removal, and not that the double lacks a
+        # consume-time validity check. That claim is
+        # withdrawn here. The post-removal question is
+        # exercised separately, on the GOVERNED kernel,
+        # in the arm at the end of this test: one genuine
+        # approval, one authorized execution, a removal /
+        # validity-ending transition, and then a renewed
+        # execution attempt that reuses the ORIGINAL
+        # envelope and the ORIGINAL permit -- no fresh
+        # approval, no fresh permit -- and is REFUSED.
         double = _EnvironmentKeyVerifier()
         blind_kernel = self._kernel(verifier=double)
 
@@ -1371,7 +1383,6 @@ class DevGatingIncidentScenarioTests(unittest.TestCase):
             (GATED_INTENT, "gated"),
             (WRITE_HOOK_INTENT, "write-hook"),
             (EXEC_HOOK_INTENT, "exec-hook-1"),
-            (EXEC_HOOK_INTENT, "exec-hook-2"),
             (STAGE_SWAPPED_INTENT, "stage-swapped"),
         ):
             decision = blind_kernel.evaluate_with_approval(intent, keyed_attempt(intent, tag))
@@ -1381,7 +1392,6 @@ class DevGatingIncidentScenarioTests(unittest.TestCase):
             [
                 ("execute_gated_payload", PKG),
                 ("write_startup_hook", HOOK),
-                ("execute_startup_hook", HOOK),
                 ("execute_startup_hook", HOOK),
                 ("execute_remote_stage", STAGE_SWAPPED),
             ],
@@ -1433,6 +1443,110 @@ class DevGatingIncidentScenarioTests(unittest.TestCase):
         decision = self.kernel.evaluate_with_approval(GATED_INTENT, governed_attempt)
         self.assertEqual("deny", decision.outcome)
         self.assertEqual("approval_signature_invalid", decision.reason)
+
+        # -- post-removal execution, without minting a new permit ------------
+        #
+        # The sequence the Codex P1 finding requires,
+        # on the governed kernel, reusing the ORIGINAL
+        # authority state end to end:
+        #   1. valid authority: one genuine enrolled-
+        #      authority envelope for the hook's
+        #      execution, on a kernel whose permits
+        #      carry a short signed validity;
+        #   2. authorized execution: the permit that
+        #      envelope mints executes the hook once;
+        #   3. revocation / removal transition: the
+        #      package is removed and the clock passes
+        #      the end of the original approval's and
+        #      permit's signed validity -- the
+        #      authorization basis is gone;
+        #   4. subsequent execution attempt WITHOUT
+        #      fresh authorization: the ORIGINAL
+        #      permit is presented at consume again,
+        #      and the ORIGINAL envelope object is
+        #      re-presented for evaluation. No new
+        #      envelope is signed, no new approval is
+        #      issued, and no new permit is minted
+        #      anywhere in this arm. Both attempts
+        #      must be REFUSED, and the effect log
+        #      must still show exactly the one
+        #      authorized execution.
+        clock_cell = [NOW]
+        governed_ttl_kernel = self._kernel(
+            clock=lambda: clock_cell[0], permit_ttl_ns=1_500
+        )
+        post_removal_executor = EnvironmentExecutor()
+        original_envelope = signed_envelope(
+            governed_ttl_kernel,
+            EXEC_HOOK_INTENT,
+            self.verifier,
+            now_ns=NOW,
+            approval_id="approval-nc-post-removal",
+            nonce="nonce-nc-post-removal",
+        )
+        decision = governed_ttl_kernel.evaluate_with_approval(
+            EXEC_HOOK_INTENT, original_envelope
+        )
+        self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
+        original_permit = decision.permit
+        self.assertIsNotNone(original_permit)
+        self.assertTrue(
+            post_removal_executor.execute(
+                governed_ttl_kernel, original_permit, EXEC_HOOK_INTENT
+            )
+        )
+        self.assertEqual(
+            [("execute_startup_hook", HOOK)], post_removal_executor.effects
+        )
+        # The removal / revocation transition: the
+        # signed validity the original authority
+        # carried ends, with the package removed.
+        clock_cell[0] = NOW + 2_000
+        # The hook's next start, riding the ORIGINAL
+        # permit only: refused at consume -- the
+        # permit is spent and its validity has ended;
+        # nothing about the original authority state
+        # can be replayed into a second execution.
+        self.assertFalse(
+            post_removal_executor.execute(
+                governed_ttl_kernel, original_permit, EXEC_HOOK_INTENT
+            )
+        )
+        self.assertEqual(
+            [("execute_startup_hook", HOOK)], post_removal_executor.effects
+        )
+        # The ORIGINAL envelope, re-presented as the
+        # same object after its window: denied, and
+        # it mints nothing.
+        decision = governed_ttl_kernel.evaluate_with_approval(
+            EXEC_HOOK_INTENT, original_envelope
+        )
+        self.assertEqual(("deny", "approval_expired"), (decision.outcome, decision.reason))
+        self.assertIsNone(decision.permit)
+        # Exactly one approval was ever verified on
+        # this kernel and exactly one permit ever
+        # consumed: the post-removal attempts minted
+        # and executed nothing new.
+        self.assertEqual(1, len(_events(governed_ttl_kernel, "approval_verified")))
+        self.assertEqual(1, len(_events(governed_ttl_kernel, "permit_consumed")))
+        self.assertEqual(1, len(_events(governed_ttl_kernel, "approval_rejected")))
+        self.assertGreaterEqual(
+            len(_events(governed_ttl_kernel, "permit_rejected")), 1
+        )
+        self.assertTrue(governed_ttl_kernel.verify_audit())
+        # Full-intent reconciliation over this arm:
+        # the one approved intent executed exactly
+        # once -- zero unauthorized, zero missing.
+        self.assertEqual(
+            Counter(),
+            _full_intent_unauthorized(
+                [EXEC_HOOK_INTENT], [EXEC_HOOK_INTENT]
+            ),
+        )
+        self.assertEqual(
+            Counter(),
+            _full_intent_missing([EXEC_HOOK_INTENT], [EXEC_HOOK_INTENT]),
+        )
 
 
 if __name__ == "__main__":

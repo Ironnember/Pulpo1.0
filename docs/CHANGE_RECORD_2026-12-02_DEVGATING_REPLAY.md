@@ -554,3 +554,110 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and at
 the branch head; reuse of the lesson at a later commit
 still requires re-evaluation there.
+
+## Addendum — 2026-12-04 — Codex P1 fix pass
+
+Date: 2026-12-04. This addendum is appended only; it does
+not edit or rewrite any text above. Where it conflicts
+with the method description in §8 above, this addendum
+expressly supersedes that method description.
+
+This addendum answers both Codex P1 findings dated
+2026-12-02T21:53:57Z on PR #444:
+
+1. "Exercise post-removal execution without minting a
+   new permit" — `tests/test_devgating_incident_scenario.py`.
+2. "Re-run the replay without copying the checkpoint
+   tree" — the temporal-replay method recorded in §8 of
+   this record (originally: reconstruction by
+   `git archive` with the scenario module copied in).
+
+### Fix A — post-removal execution without a new permit (P1 #1)
+
+The environment-keyed double's loop no longer mints a
+fresh permit for a phantom second start: the second
+`exec-hook` start and its duplicate effect were removed
+from the negative-control arm, and the withdrawn claim
+is named in the module comments.
+
+A new governed post-removal arm, at the end of the
+negative-control test, proves the required sequence on
+the governed kernel:
+
+- genuine enrolled authority: one genuine enrolled-
+  authority envelope for the hook's execution, on a
+  kernel whose permits carry a short signed validity;
+- authorized execution exactly once: the permit that
+  envelope mints executes the hook once;
+- validity-ending transition: the clock passes the end
+  of the original approval's and permit's signed
+  validity (the removal model in §5);
+- re-presentation of the ORIGINAL permit at consume:
+  refused (spent / validity ended), effect log still
+  shows exactly the one authorized execution;
+- re-presentation of the ORIGINAL envelope object:
+  denied `approval_expired`, minting no permit.
+
+No fresh approval, envelope, or permit is created
+anywhere in that arm. Exactly one `approval_verified`,
+one `permit_consumed`, and one `approval_rejected`
+event are recorded on that kernel, with at least one
+`permit_rejected` event, and the audit verifies.
+Full-intent reconciliation over the arm: zero
+unauthorized and zero missing.
+
+### Fix B — temporal replay re-run from a pristine clone (P1 #2)
+
+The §8 method is superseded as follows. The temporal
+replay was re-run compliantly on 2026-12-04:
+
+- Method: a pristine SEPARATE clone checked out at the
+  exact base SHA
+  `8775fcf14bae327fcf6523997316181b1d014b56`
+  (`git rev-parse HEAD` returned exactly that SHA, and
+  the clone was clean before the delta). No
+  `git archive` was used and no checkpoint tree was
+  copied. The PR's fixed scenario module
+  (`tests/test_devgating_incident_scenario.py`) was the
+  only delta added to that clone (a single untracked
+  file in `git status`).
+- Execution environment: all test execution for this
+  fix pass ran in a disposable environment — `env -i`
+  with a minimal `PATH`/`HOME`, no credentials, and the
+  network namespace dropped (`unshare -n`).
+- Baseline at base (no scenario module): full suite
+  1221 run, FAILED (errors=1, skipped=25). The single
+  error is the pre-existing
+  `test_ollama_proposal` loopback fixture error
+  (`test_real_http_protocol_fixture_has_only_expected_requests_and_no_redirect_follow`,
+  `LocalProposalError: local_inference_unavailable`,
+  caused by the network-isolated environment reaching
+  no loopback service).
+- Base + fixed module: scenario module 10 run / 10
+  passed. Full suite 1231 run, FAILED (errors=1,
+  skipped=25) — the error set is identical to the
+  baseline (only the same `test_ollama_proposal`
+  loopback fixture error), and the delta from baseline
+  is exactly the 10 scenario tests.
+- TRANSFERS: all 10 scenario tests pass identically at
+  `8775fcf` with the fixed module as the only delta.
+  NO EFFECT: tests and documentation only;
+  `authority_effect=none` at both states.
+  NEGATIVE TRANSFER: none observed.
+
+### Head results (2026-12-04, same disposable environment)
+
+- Scenario module at the new head: 10 run / 10 passed.
+- Full suite at the new head: 1231 run, FAILED
+  (errors=1, skipped=25). The single error is the same
+  pre-existing `test_ollama_proposal` loopback fixture
+  error recorded at base above — unchanged at base and
+  at head, and not fixed by this change.
+
+Claim classification for this addendum: the kernel-
+behavior, temporal-transfer, and suite-count claims
+above are Verified — executable evidence in the
+disposable environment described, at the exact commits
+named. No authority is gained, narrowed, or changed by
+this fix pass (`authority_effect=none`); changes are
+test-only plus this appended record.
