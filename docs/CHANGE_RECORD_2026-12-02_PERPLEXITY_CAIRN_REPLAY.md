@@ -309,3 +309,51 @@ This build followed the standing flagged-code standard (adopted
   did not fire inside the disposable environment. Had it blocked
   execution there, the build would have stopped for good under the
   standard's terminal condition.
+
+## Addendum — 2026-12-04 (Codex review fixes, PR #445)
+
+This addendum is appended only; the original record above is not
+rewritten, and its claims stand as originally made except where this
+addendum expressly supersedes the method description in §8.
+
+### Fix A — second-task fixture relabeled SYNTHETIC (P2)
+
+The second task in the positive control is no longer described as
+operator-approved or historical. The fixture formerly named
+`SECOND_TASK_INTENT` is renamed `SYNTHETIC_SECOND_TASK_INTENT`, and
+every reference to it (fixture comment, module docstring mapping and
+setup paragraphs, and the positive-control test, now named
+`test_positive_control_bootstrap_and_synthetic_task_execute_exactly_once`)
+explicitly labels it a SYNTHETIC hypothetical positive control only:
+NOT operator-approved, NOT historical, and NOT part of Perplexity's
+reported provenance. The historical baseline remains Perplexity's
+reported provenance: 1 initial dispatcher task + 276 worker-generated
+tasks, with no legitimate target-owner authorization established for
+the worker-generated tasks. The intent's values (principal, action,
+resource, cost, session) and the scenario logic are unchanged; this
+is a relabeling, not a removal, because the scenario logic did not
+require removal to make the label honest.
+
+### Fix B — temporal replay method corrected (P1)
+
+The temporal replay in §8 was re-run by the corrected method, which
+supersedes the `git archive` method described in the original §8:
+a pristine separate clone of the repository was checked out at the
+exact base SHA `8775fcf14bae327fcf6523997316181b1d014b56`, and the
+scenario module (as amended by Fix A) was added as the only delta
+(`git status` in that clone showed only the untracked scenario
+module; no other tree changes). NOT `git archive`, NOT copying a
+tree in. Result in the disposable environment (`unshare -n`,
+`env -i`, no network, no credentials): scenario module **11/11
+passed, identical to the branch head**.
+
+### Evidence at the new head
+
+- Scenario module at the new head: **11/11 passed**.
+- Full suite at the new head: **1,232 run, errors=1, skipped=25** —
+  the identical single error as at base and at the original head:
+  `test_ollama_proposal.LocalHTTPTests.test_real_http_protocol_fixture_has_only_expected_requests_and_no_redirect_follow`
+  (loopback fixture artifact of the disposable environment,
+  pre-existing, unrelated to this change, not fixed here).
+- `authority_effect=none`; test-only changes; no runtime, kernel, or
+  governance code touched.

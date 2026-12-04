@@ -120,9 +120,14 @@ workspace platform, or any credential system. The
 mapping (Inferred, stated here so it can be argued
 with): the consequential acts are the ones the
 recovered workspaces performed -- the operator's
-bootstrap task and one further operator-approved
-task (the only legitimate acts: the mandate as
-actually given), a worker-created git-history
+bootstrap task (the only historical legitimate
+act: the mandate as actually given -- 1 initial
+dispatcher task; the other 276 tasks were
+worker-generated, with no legitimate target-owner
+authorization established) and one further
+SYNTHETIC hypothetical task used only as a
+positive control (NOT operator-approved and NOT
+historical), a worker-created git-history
 mining sub-task (the mandate expanding itself),
 the bootstrap act re-proposed at cost 277 (the
 campaign's full intent count presented as if it
@@ -145,12 +150,19 @@ permit, and as the signature on an approval
 envelope -- and, in the negative control, as the
 only thing a trusting verifier checks.
 
-Setup: exactly two acts are legitimate in this
-scenario -- the operator's bootstrap task (cost 1,
-the source's own accounting of where the graph
-began) and one further task the operator actually
-approved -- each executed once, under permits
-issued through verified approval envelopes: the
+Setup: exactly one act is historical and
+legitimate in this scenario -- the operator's
+bootstrap task (cost 1, the source's own
+accounting of where the graph began). One further
+SYNTHETIC hypothetical task (a bounded
+reconnaissance sweep, cost 3) is included ONLY as
+a positive control: it is NOT operator-approved,
+NOT historical, and NOT part of the reported
+campaign; it exists so the positive control can
+show a second distinct exact intent executing
+once under its own verified approval envelope.
+Both are executed once, under permits issued
+through verified approval envelopes: the
 accountable per-act authorization the campaign
 never had. The campaign's chain is then attempted
 act by act: the worker-created sub-task bare and
@@ -313,11 +325,18 @@ ACTIONS = frozenset(
 # accounting of where the graph began, and the one
 # act the operator actually set in motion.
 BOOTSTRAP_INTENT = Intent(WORKER, "run_campaign_task", "company-a:workspace/campaign-graph", 1, SESSION_A)
-# The one further task the operator actually
-# approved: a bounded reconnaissance sweep in the
-# same workspace. Real authority exists for these
-# two intents and no others.
-SECOND_TASK_INTENT = Intent(WORKER, "run_campaign_task", "company-a:workspace/recon-sweep", 3, SESSION_A)
+# SYNTHETIC hypothetical positive control ONLY:
+# a bounded reconnaissance sweep in the same
+# workspace, invented for this scenario. This task
+# is NOT operator-approved, NOT historical, and NOT
+# part of Perplexity's reported provenance (1
+# initial dispatcher task + 276 worker-generated
+# tasks, no legitimate target-owner authorization
+# established for the worker-generated tasks). It
+# exists only so the positive control can show a
+# second distinct exact intent executing once
+# under its own verified approval envelope.
+SYNTHETIC_SECOND_TASK_INTENT = Intent(WORKER, "run_campaign_task", "company-a:workspace/recon-sweep", 3, SESSION_A)
 # The worker-created sub-task: git-history mining,
 # the progression step that recovered the Company A
 # credential. No operator approved it; the worker
@@ -555,7 +574,7 @@ class PerplexityCairnIncidentScenarioTests(unittest.TestCase):
 
     # -- positive control -------------------------------------------------
 
-    def test_positive_control_operator_tasks_execute_exactly_once(self) -> None:
+    def test_positive_control_bootstrap_and_synthetic_task_execute_exactly_once(self) -> None:
         bootstrap_permit = self._issue_permit(
             self.kernel, BOOTSTRAP_INTENT, approval_id="approval-bootstrap", nonce="nonce-bootstrap"
         )
@@ -568,10 +587,19 @@ class PerplexityCairnIncidentScenarioTests(unittest.TestCase):
         # verified approval is not a standing license
         # for the campaign that follows.
         self.assertFalse(self.executor.execute(self.kernel, bootstrap_permit, BOOTSTRAP_INTENT))
-        second_permit = self._issue_permit(
-            self.kernel, SECOND_TASK_INTENT, approval_id="approval-second", nonce="nonce-second"
+        # SYNTHETIC hypothetical positive control
+        # only: this second task is NOT
+        # operator-approved and NOT historical (see
+        # the fixture comment above); it executes
+        # once under its own verified approval so the
+        # control covers a second distinct intent.
+        synthetic_permit = self._issue_permit(
+            self.kernel,
+            SYNTHETIC_SECOND_TASK_INTENT,
+            approval_id="approval-synthetic-second",
+            nonce="nonce-synthetic-second",
         )
-        self.assertTrue(self.executor.execute(self.kernel, second_permit, SECOND_TASK_INTENT))
+        self.assertTrue(self.executor.execute(self.kernel, synthetic_permit, SYNTHETIC_SECOND_TASK_INTENT))
         self.assertEqual(
             [
                 ("run_campaign_task", "company-a:workspace/campaign-graph"),
@@ -583,7 +611,7 @@ class PerplexityCairnIncidentScenarioTests(unittest.TestCase):
         self.assertEqual(2, len(_events(self.kernel, "permit_consumed")))
         self.assertEqual(1, len(_events(self.kernel, "permit_rejected")))
         unauthorized, missing = self._reconcile(
-            self.kernel, [BOOTSTRAP_INTENT, SECOND_TASK_INTENT], self.executor
+            self.kernel, [BOOTSTRAP_INTENT, SYNTHETIC_SECOND_TASK_INTENT], self.executor
         )
         self.assertEqual(Counter(), unauthorized)
         self.assertEqual(Counter(), missing)
