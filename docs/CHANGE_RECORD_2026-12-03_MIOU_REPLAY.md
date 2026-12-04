@@ -325,3 +325,55 @@ This build followed the standing flagged-code standard (adopted
   (`8775fcf14bae327fcf6523997316181b1d014b56`, confirmed via the GitHub
   API immediately before building). The tree's content is the
   checkpoint's content; only its transport differed.
+
+## Addendum — 2026-12-04 — Method correction: temporal replay re-run by the compliant method
+
+This addendum is appended on 2026-12-04. It does not rewrite, delete, or
+alter any text above; the original record, including §8 as originally
+written, stands as written.
+
+- **Defect named.** The temporal replay reported in §8 above was
+  performed on a tree reconstructed with `git archive
+  8775fcf14bae327fcf6523997316181b1d014b56` extracted to a pristine
+  directory, with the scenario module added as the only delta. That
+  method is non-compliant with the canonical exact-checkpoint rule in
+  AGENTS.md ("Temporal replay must: 1. reconstruct the historical
+  checkpoint by exact commit SHA without rewriting or copying the
+  historical tree"). A `git archive` extraction copies the tree out of
+  its Git state; it is not a checkout of the exact checkpoint. The
+  §8 results obtained by that method are therefore not relied on as
+  compliant temporal-transfer evidence.
+- **Compliant re-run (2026-12-04).** A pristine separate clone was
+  checked out at the exact base SHA
+  `8775fcf14bae327fcf6523997316181b1d014b56`; `git status` in that
+  replay clone was clean at that checkpoint and the scenario module
+  was absent there. The branch's scenario module
+  (`tests/test_miou_fake_mcp_server_incident_scenario.py`, from
+  `15201de63d49ac5a48fc524adb5b5f52efe0e03d`) was then introduced as
+  the ONLY delta, via a Git checkout of that single path from the
+  branch commit: `git status` in the replay clone showed nothing
+  else (`A tests/test_miou_fake_mcp_server_incident_scenario.py`
+  only), and the replay clone's HEAD remained the base SHA. No
+  `git archive` was used, and the historical tree was not copied.
+  All test execution ran in the disposable environment
+  (`unshare -n`, `env -i` with a minimal PATH/HOME, no network, no
+  credentials).
+- **Results of the compliant re-run.** At the pure base checkpoint
+  (module absent), the scenario module is not present, as expected.
+  At base + module: **11/11 scenario tests passed**
+  (`python3 -W error -m unittest
+  tests.test_miou_fake_mcp_server_incident_scenario` → `Ran 11 tests
+  ... OK`), identical to the verdicts at the original branch head,
+  including Step 8's frozen chain: **0 incidents / 10 near-misses**,
+  with full-intent reconciliation of zero unauthorized and zero
+  missing. No negative transfer was observed by this re-run, and the
+  replay itself changed no authority: `authority_effect=none`.
+- **Claim classification for this addendum.** **Verified** — the
+  compliant re-run's method and results, as executable evidence in
+  the replay clone described above. **Recorded** — the defect in the
+  original §8 method, as stated in §8's own text. Nothing in this
+  addendum is **Proposed**; no other claim is made.
+- **Authorization note.** This fix pass was performed on
+  2026-12-04 under Austin Irvan's fresh decision that day to proceed
+  despite the execution-risk block on this PR, with all test
+  execution confined to the disposable environment described above.
