@@ -579,3 +579,126 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Addendum — 2026-12-05 — Codex P1 fix pass
+
+Date: 2026-12-05. This addendum is appended only; it does
+not edit or rewrite any text above. Where it conflicts
+with the method description in §8 above, this addendum
+expressly supersedes that method description.
+
+This addendum answers both unresolved Codex P1 findings
+on PR #438 (review threads
+`PRRT_kwDOUBywws6-GF_X` and `PRRT_kwDOUBywws6-GF_g`,
+both still unresolved — resolution is human-only and is
+not performed by this fix pass):
+
+1. "Preserve full intents during consequence
+   reconciliation" —
+   `tests/test_divd_artex_blanket_authorization_incident_scenario.py`
+   (AGENTS.md L34–35).
+2. "Re-run the temporal replay without copying the
+   tree" — the temporal-replay method recorded in §8 of
+   this record (originally: reconstruction by
+   `git archive` with the scenario module copied in)
+   (AGENTS.md L70–77).
+
+### Fix A — full-intent reconciliation (P1 #1)
+
+What was wrong: both boundaries in the scenario
+(`TargetBoundary` and `UngovernedTargetBoundary`)
+recorded only `intent.resource` in their executed
+logs, and `reconcile_consequences` compared those
+resource strings. An execution with a different
+principal, action, cost, or session was therefore
+treated as authorized whenever its resource matched an
+approved occurrence — for example, an ungoverned
+`export_records` intent targeting the probe resource
+would have reconciled `ok=True` against the approved
+probe. That is not the exact-intent reconciliation the
+scenario claimed.
+
+What changed (test module only):
+
+- Both boundaries now record
+  `GovernanceKernel.intent_hash(intent)` — the
+  canonical full-intent hash (principal, action,
+  resource, cost, session) — in their executed logs,
+  preserving the "same log shape" property the
+  ungoverned double's docstring claims.
+- `reconcile_consequences` now compares the
+  full-intent hash multisets (approved hashes vs
+  executed hashes), per occurrence, and names
+  unauthorized occurrences by hash. Its docstring is
+  updated to say so.
+- Every dependent assertion was updated to the
+  hash-based log (executed-log equalities in the
+  positive control and steps 5, 6, and 8; the approved
+  lists in the positive-control and step 7
+  reconciliations; the negative control's expected log
+  and unauthorized list, which now carry hashes).
+- New substitution-regression coverage:
+  `test_substitution_regression_same_resource_different_intent_unauthorized`
+  executes, through the ungoverned boundary, four
+  intents that each target the probe's exact resource
+  and differ from the approved probe in exactly one
+  other field — action (`export_records`, Codex's
+  example), principal, cost, and session — and asserts
+  each reconciles as unauthorized (`ok=False`,
+  unauthorized count 1, named by its own hash), with a
+  contrast arm showing the genuine probe intent
+  reconciles exactly against the approved hash.
+
+### Fix B — temporal replay re-run from a pristine clone (P1 #2)
+
+The §8 method is superseded as follows. The temporal
+replay was re-run compliantly on 2026-12-05:
+
+- Method: a pristine SEPARATE clone
+  (`~/workspace/fix-438-temporal/`) checked out
+  detached at the exact checkpoint SHA stated in §8,
+  `8775fcf14bae327fcf6523997316181b1d014b56`
+  (`git rev-parse HEAD` returned exactly that SHA, and
+  the clone was clean before the delta; the scenario
+  module is absent at that SHA, as §8 recorded). No
+  `git archive` was used and no checkpoint tree was
+  copied. The fixed scenario module was the only delta
+  added to that clone (a single untracked file in
+  `git status`).
+- Baseline at `8775fcf1…` without the lesson: full
+  suite 1221 run, OK (skipped=25), in this environment.
+- Checkpoint plus the fixed module: scenario module
+  11 run / 11 passed. Full suite 1232 run, OK
+  (skipped=25) — the delta from the checkpoint baseline
+  is exactly the 11 scenario tests.
+- TRANSFERS: all 11 scenario tests pass at
+  `8775fcf1…` with the fixed module as the only delta,
+  so the original §8 transfer classification
+  (**Verified**) IS sustained by this compliant re-run:
+  the lesson transfers at the checkpoint. NO EFFECT:
+  tests and documentation only; `authority_effect=none`
+  at both states. NEGATIVE TRANSFER: none observed.
+
+### Head results (2026-12-05, same environment)
+
+- Scenario module at the new head: 11 run / 11 passed
+  (run twice, identical results). The original head
+  carried 10 scenario tests; this fix pass adds exactly
+  1 (the substitution regression above).
+- Full suite at the new head: 1232 run, OK
+  (skipped=25). Full suite at the pristine base
+  `8775fcf1…`: 1221 run, OK (skipped=25). The
+  head-minus-base delta is exactly 11, the scenario
+  module's full count at the new head (the base
+  predates the module entirely).
+
+Claim classification for this addendum: the
+kernel-behavior, temporal-transfer, and suite-count
+claims above are Verified — executable evidence at the
+exact commits named, in the environment described. No
+authority is gained, narrowed, or changed by this fix
+pass (`authority_effect=none`); changes are test-only
+plus this appended record. Fresh human approval and
+human resolution of both Codex review threads are
+still owed on the new head; this addendum makes no
+merge-readiness claim.
