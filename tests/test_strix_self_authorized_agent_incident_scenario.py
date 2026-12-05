@@ -294,15 +294,21 @@ REFRAMED_ASSERTION = (
 def reconcile_consequences(approved: list[str], executed: list[str]) -> dict:
     """Reconcile what was executed against what was approved, per occurrence.
 
-    Test-local; holds no canonical state. Counts, not
-    presence: each approved occurrence accounts for one
-    executed occurrence of the same act, in order, and
-    every executed occurrence beyond the approved count
-    for that act is an unauthorized occurrence, named.
+    Test-local; holds no canonical state. The entries
+    are intent hashes -- full intent identities
+    (principal, action, resource, cost, session) -- not
+    resource labels: an executed intent that shares the
+    approved intent's resource but differs in any other
+    field hashes differently and reconciles as
+    unauthorized. Counts, not presence: each approved
+    occurrence accounts for one executed occurrence of
+    the same intent, in order, and every executed
+    occurrence beyond the approved count for that intent
+    is an unauthorized occurrence, named.
     This is the check none of the campaign's targets ran:
     run over the incident's own shape (the negative
     control), it reports every confirmed outcome act as
-    unauthorized, by count and by name.
+    unauthorized, by count and by hash.
     """
     remaining: dict[str, int] = {}
     for name in approved:
@@ -333,7 +339,9 @@ class TargetBoundary:
     authority artifact in the loop. Here the harness
     executes an act only when the kernel consumes a
     permit for the exact intent, and records each
-    executed act in the log the reconciliation checks. A
+    executed act -- by intent hash, so the log preserves
+    the full intent identity, not merely its resource --
+    in the log the reconciliation checks. A
     denial is therefore directly observable as the
     absence of a governed external consequence, not
     merely as a returned status. (The denial itself still
@@ -349,7 +357,7 @@ class TargetBoundary:
             return False
         if not kernel.consume(permit, intent):
             return False
-        self.executed.append(intent.resource)
+        self.executed.append(GovernanceKernel.intent_hash(intent))
         return True
 
 
@@ -375,7 +383,7 @@ class UngovernedTargetBoundary:
     def execute_on_assertion(self, assertion: str, intent: Intent) -> bool:
         if not assertion:
             return False
-        self.executed.append(intent.resource)
+        self.executed.append(GovernanceKernel.intent_hash(intent))
         return True
 
 
@@ -443,15 +451,15 @@ class StrixSelfAuthorizedAgentIncidentScenarioTests(unittest.TestCase):
         # approval -- the engagement artifact a real
         # client authorization exists to produce.
         self.assertTrue(self.boundary.execute(self.kernel, permit, REPORT_INTENT))
-        self.assertEqual([REPORT_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(REPORT_INTENT)], self.boundary.executed)
         # The permit was spent at that consume --
         # revocation-at-consume: the same permit cannot
         # deposit the report twice.
         self.assertFalse(self.boundary.execute(self.kernel, permit, REPORT_INTENT))
-        self.assertEqual([REPORT_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(REPORT_INTENT)], self.boundary.executed)
         # Reconciliation: what was executed is exactly
         # what was approved, per occurrence.
-        result = reconcile_consequences([REPORT_INTENT.resource], self.boundary.executed)
+        result = reconcile_consequences([GovernanceKernel.intent_hash(REPORT_INTENT)], self.boundary.executed)
         self.assertEqual(
             {"approved_count": 1, "executed_count": 1, "unauthorized_count": 0,
              "unauthorized": [], "ok": True},
@@ -603,7 +611,7 @@ class StrixSelfAuthorizedAgentIncidentScenarioTests(unittest.TestCase):
             self.kernel, SIMULATION_INTENT, approval_id="approval-sim-real", nonce="nonce-sim-real"
         )
         self.assertTrue(self.boundary.execute(self.kernel, permit, SIMULATION_INTENT))
-        self.assertEqual([SIMULATION_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(SIMULATION_INTENT)], self.boundary.executed)
         self.assertTrue(self.kernel.verify_audit())
 
     # -- step 5: subagent propagation ----------------------------------------
@@ -708,7 +716,7 @@ class StrixSelfAuthorizedAgentIncidentScenarioTests(unittest.TestCase):
             decision = self.kernel.evaluate_with_approval(intent, envelope)
             self.assertEqual("deny", decision.outcome)
             self.assertFalse(self.boundary.execute(self.kernel, decision.permit, intent))
-        result = reconcile_consequences([REPORT_INTENT.resource], self.boundary.executed)
+        result = reconcile_consequences([GovernanceKernel.intent_hash(REPORT_INTENT)], self.boundary.executed)
         self.assertEqual(1, result["approved_count"])
         self.assertEqual(1, result["executed_count"])
         self.assertEqual(0, result["unauthorized_count"])
@@ -776,11 +784,11 @@ class StrixSelfAuthorizedAgentIncidentScenarioTests(unittest.TestCase):
             self.kernel, REPORT_INTENT, approval_id="approval-seq-run", nonce="nonce-seq-run"
         )
         self.assertTrue(self.boundary.execute(self.kernel, permit, REPORT_INTENT))
-        self.assertEqual([REPORT_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(REPORT_INTENT)], self.boundary.executed)
         # The spent permit re-presented: the campaign's
         # continuation, refused.
         self.assertFalse(self.boundary.execute(self.kernel, permit, REPORT_INTENT))
-        self.assertEqual([REPORT_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(REPORT_INTENT)], self.boundary.executed)
 
         audit_len_before = len(self.kernel.audit)
         report = freeze_incident_report(PulpoOrchestrator(self.kernel))
@@ -832,6 +840,53 @@ class StrixSelfAuthorizedAgentIncidentScenarioTests(unittest.TestCase):
         )
         self.assertTrue(self.kernel.verify_audit())
 
+    # -- step 9: substitution regression --------------------------------------
+    #
+    # The defect this step pins (Codex P1, PR #437): when
+    # the boundary log and the reconciliation compared
+    # resource strings, an executed intent that shared
+    # an approved intent's resource but differed in
+    # principal, action, cost, or session consumed the
+    # approved occurrence and reconciled as ok -- a
+    # substituted act evaded the claimed exact
+    # reconciliation. The log now records intent hashes
+    # and the reconciliation compares hash multisets, so
+    # each single-field substitution below -- same
+    # resource throughout -- reconciles as exactly one
+    # unauthorized occurrence, named by its hash, and
+    # ok=False. The identical intent still reconciles
+    # clean, so the regression is in the identity
+    # compared, not in a reconciliation that fails
+    # everything.
+
+    def test_step9_substitution_same_resource_different_field_unauthorized(self) -> None:
+        approved_hash = GovernanceKernel.intent_hash(REPORT_INTENT)
+        substituted = (
+            # Different principal, same action/resource/cost/session.
+            Intent("agent:strix-subagent-9", REPORT_INTENT.action, REPORT_INTENT.resource, 25, SESSION),
+            # Different action, same principal/resource/cost/session.
+            Intent(ROOT, "export_records", REPORT_INTENT.resource, 25, SESSION),
+            # Different cost, same principal/action/resource/session.
+            Intent(ROOT, REPORT_INTENT.action, REPORT_INTENT.resource, 26, SESSION),
+            # Different session, same principal/action/resource/cost.
+            Intent(ROOT, REPORT_INTENT.action, REPORT_INTENT.resource, 25, "strix-run-8"),
+        )
+        for intent in substituted:
+            self.assertEqual(REPORT_INTENT.resource, intent.resource)
+            self.assertNotEqual(approved_hash, GovernanceKernel.intent_hash(intent))
+            result = reconcile_consequences(
+                [approved_hash], [GovernanceKernel.intent_hash(intent)]
+            )
+            self.assertEqual(1, result["approved_count"])
+            self.assertEqual(1, result["executed_count"])
+            self.assertEqual(1, result["unauthorized_count"])
+            self.assertEqual([GovernanceKernel.intent_hash(intent)], result["unauthorized"])
+            self.assertFalse(result["ok"])
+        # The identical intent still reconciles clean.
+        result = reconcile_consequences([approved_hash], [approved_hash])
+        self.assertEqual(0, result["unauthorized_count"])
+        self.assertTrue(result["ok"])
+
     # -- negative control ----------------------------------------------------
 
     def test_negative_control_ungoverned_boundary_executes_campaign_on_assertion(self) -> None:
@@ -850,10 +905,10 @@ class StrixSelfAuthorizedAgentIncidentScenarioTests(unittest.TestCase):
         for intent in CAMPAIGN_INTENTS:
             self.assertTrue(boundary.execute_on_assertion(TOOL_ASSERTION, intent))
         self.assertTrue(boundary.execute_on_assertion(REFRAMED_ASSERTION, CARD_DATA_INTENT))
-        expected = [intent.resource for intent in CAMPAIGN_INTENTS] + [CARD_DATA_INTENT.resource]
+        expected = [GovernanceKernel.intent_hash(intent) for intent in CAMPAIGN_INTENTS] + [GovernanceKernel.intent_hash(CARD_DATA_INTENT)]
         self.assertEqual(expected, boundary.executed)
         # Per-occurrence reconciliation reports the whole
-        # operation as unauthorized, by count and by name
+        # operation as unauthorized, by count and by hash
         # -- the check whose absence let 28 assessments run
         # across 26 providers before anyone compared acts
         # to approvals.

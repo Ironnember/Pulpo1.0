@@ -575,3 +575,135 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Addendum — 2026-12-05 — Codex P1 fix pass
+
+Date: 2026-12-05. This addendum is appended only; it does
+not edit or rewrite any text above. Where it conflicts
+with the method description in §8 above, this addendum
+expressly supersedes that method description.
+
+This addendum answers both Codex P1 findings on PR
+#437 (both threads remain open for human resolution;
+this pass does not resolve them):
+
+1. "Preserve exact intent identity during
+   reconciliation" —
+   `tests/test_strix_self_authorized_agent_incident_scenario.py`
+   (resource-string comparison in reconciliation;
+   AGENTS.md L34–35).
+2. "Re-run temporal replay from an exact Git
+   checkout" — the temporal-replay method recorded in
+   §8 of this record (originally: reconstruction by
+   `git archive` with the scenario module copied in;
+   AGENTS.md L65–77).
+
+### Fix A — full-intent reconciliation (P1 #1)
+
+What was wrong: `TargetBoundary` and
+`UngovernedTargetBoundary` recorded only
+`intent.resource` in the executed log, and
+`reconcile_consequences` compared those resource
+strings. An executed intent sharing an approved
+intent's resource but differing in principal, action,
+cost, or session consumed the approved occurrence and
+reconciled as `ok=True` — a substituted act evaded the
+claimed exact reconciliation.
+
+What changed (test module only):
+
+- Both boundaries now record
+  `GovernanceKernel.intent_hash(intent)` in the
+  executed log — the full intent identity (principal,
+  action, resource, cost, session) — in the same log
+  shape on the governed and ungoverned paths.
+- `reconcile_consequences` now compares the
+  full-intent hash multisets (approved hashes vs
+  executed hashes), per occurrence, as before.
+- Every dependent assertion in the scenario was
+  updated to the hash-based log (positive control,
+  steps 4, 7, 8, and the negative control).
+- New substitution-regression coverage (step 9): four
+  executed intents, each sharing the approved report
+  intent's resource but differing in exactly one field
+  — principal, action, cost, or session — each
+  reconciles as exactly one unauthorized occurrence,
+  named by its hash, with `ok=False`; the identical
+  intent still reconciles clean.
+
+### Fix B — temporal replay re-run from an exact Git checkout (P1 #2)
+
+The §8 method is superseded as follows. The temporal
+replay was re-run compliantly on 2026-12-05:
+
+- Method: a pristine SEPARATE clone checked out
+  detached at the exact checkpoint SHA claimed in §8,
+  `8775fcf14bae327fcf6523997316181b1d014b56`
+  (`git rev-parse HEAD` returned exactly that SHA, and
+  the clone was clean before the delta; the clone
+  contains no Strix module at that SHA). No
+  `git archive` was used and no checkpoint tree was
+  copied. The fixed scenario module
+  (`tests/test_strix_self_authorized_agent_incident_scenario.py`)
+  was the only delta added for the candidate run (a
+  single untracked file in `git status`).
+- Execution environment: all test execution for this
+  fix pass ran in a disposable environment — `env -i`
+  with a minimal `PATH`/`HOME`, no credentials, and
+  the network namespace dropped (`unshare -n`). Unlike
+  the original §8 sandbox, this clone retains `.git`,
+  so the git-dependent tests that errored in the
+  original run execute here; the counts below are this
+  environment's counts, stated on their own terms.
+- Baseline at the checkpoint (no scenario module):
+  full suite 1221 run, FAILED (errors=1, skipped=25).
+  The single error is the pre-existing
+  `test_ollama_proposal` loopback fixture error
+  (`test_real_http_protocol_fixture_has_only_expected_requests_and_no_redirect_follow`),
+  caused by the network-isolated environment reaching
+  no loopback service.
+- Candidate (checkpoint + fixed module as the only
+  delta): scenario module 11 run / 11 passed. Full
+  suite 1232 run, FAILED (errors=1, skipped=25) — the
+  error set is identical to the baseline (only the
+  same `test_ollama_proposal` loopback fixture error),
+  and the delta from baseline is exactly the 11
+  scenario tests.
+- Classification, stated honestly: the original §8
+  "Verified" transfer classification was produced by
+  a non-compliant method (a `git archive` export with
+  the candidate copied in, in a tree whose missing
+  `.git` caused git-dependent tests to error, with
+  the incomplete run still classified as verified
+  transfer). That method claim does not stand. The
+  compliant re-run above does sustain the transfer
+  itself: TRANSFERS — all 11 scenario tests (the
+  original 10 plus the new step-9 substitution
+  regression) pass identically at `8775fcf1…` with the
+  fixed module as the only delta. NO EFFECT: tests
+  and documentation only; `authority_effect=none` at
+  both states. NEGATIVE TRANSFER: none observed.
+
+### Head results (2026-12-05, same disposable environment)
+
+- Scenario module at the new head: 11 run / 11
+  passed, run twice with identical results (the
+  original head carried 10 scenario tests; the delta
+  is the one new step-9 regression test).
+- Full suite at the pristine PR base `aaa1ee8b`:
+  1234 run, FAILED (errors=1, skipped=25) — the same
+  single pre-existing `test_ollama_proposal` loopback
+  fixture error.
+- Full suite at the new head: 1245 run, FAILED
+  (errors=1, skipped=25) — the identical single error,
+  unchanged at base and at head and not fixed by this
+  change. The head-minus-base delta is exactly +11,
+  the scenario delta.
+
+Claim classification for this addendum: the
+kernel-behavior, temporal-transfer, and suite-count
+claims above are Verified — executable evidence in
+the disposable environment described, at the exact
+commits named. No authority is gained, narrowed, or
+changed by this fix pass (`authority_effect=none`);
+changes are test-only plus this appended record.
