@@ -487,3 +487,115 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Addendum — 2026-12-05 fix pass: the resolved destination is bound into the intent (Codex P1)
+
+Authority: Austin's merge directive and flagged-code
+approval of 2026-12-05 for the exact revision
+`b39381e7c5660fc5cfb4708941b7b06ea50b67bc` (branch head
+before this pass), executed in a disposable copy of that
+revision (no credentials, no host mounts, no network).
+This addendum is appended only; the record above stands
+as written for the original build.
+
+### What was wrong
+
+Codex thread `PRRT_kwDOUBywws69k49D` (P1, anchored at
+`tests/test_polinrider_incident_scenario.py:260`):
+"Bind the actual resolved destination into the intent."
+`RESOLVED_INTENT`'s resource named the stable dead-drop
+path (`remote-resolved:dead-drop/0x/cls`) rather than
+the concrete destination the operator's latest
+transaction selected. The dead-drop path is unchanged
+by a repoint, so the intent was unchanged by it: an
+approval for the modeled resolved execution could
+still have authorized execution after exactly the
+repoint the replay claims causes an intent mismatch,
+and the tests only ever substituted a different
+action/resource/cost — never destination for
+destination. The module docstring already stated the
+correct mapping ("the remotely resolved execution's
+resource names the destination the dead drop resolved
+to"); the code did not implement its own stated
+mapping. The finding was correct.
+
+### What changed
+
+Test module only; no production code is touched;
+`authority_effect=none`.
+
+- Two concrete resolved destinations are now modeled:
+  the destination the dead drop pointed at in the
+  modeled approval moment and the destination after
+  the operator's next transaction repointed it. Both
+  are inert fixtures (TEST-NET documentation addresses
+  203.0.113.41 and 198.51.100.97, port 443, path
+  /0x/cls, with distinct inert payload-hash strings).
+- `RESOLVED_INTENT`'s resource now binds the concrete
+  resolved destination and payload identity
+  (`remote-resolved:203.0.113.41:443/0x/cls#payload-sha256:…`),
+  and `REPOINTED_INTENT` is added: identical principal,
+  action, cost, and session, the same dead-drop path
+  segment — only the resolved destination bound into
+  the resource, and the payload hash it serves,
+  differs.
+- The step 6 counted reconciliation and the negative
+  control's effect list now reference
+  `RESOLVED_INTENT.resource` (previously the dead-drop
+  path literal); no counts changed.
+- New step 7, the destination-substitution regression:
+  the two intents are asserted to differ only in the
+  resolved destination (intent hashes differ; every
+  other field equal). A genuine approval envelope for
+  the destination-A intent — the strongest
+  counterfactual, the act itself approved at the
+  destination then current — is denied for destination
+  B (`approval_intent_mismatch`); the permit minted
+  for A is rejected at B (`permit_intent_mismatch`)
+  and the rejection does not spend it; the un-repointed
+  act at A then executes exactly once under that same
+  permit, and its spent replay is rejected. In the
+  incident no such approval existed (steps 1–3 stand
+  unchanged); step 7 isolates the binding property the
+  incident turns on.
+
+### New results (Verified — executed 2026-12-05 in the disposable environment)
+
+- Scenario at the fixed tree: **9/9 passing, run
+  twice** (was 8/8 at `b39381e7` in the same
+  environment).
+- Full suite at the fixed tree: **1243 OK
+  (skipped=25)**, against **1242 OK (skipped=25)**
+  measured at `b39381e7` in the same environment —
+  the delta is exactly the one added scenario test.
+- Temporal transfer, rerun to the corrected standard:
+  an exact-SHA Git checkout of the §8 checkpoint
+  `8775fcf14bae327fcf6523997316181b1d014b56` (module
+  absent there, verified), baseline **1221 OK
+  (skipped=25)**; with the fixed module as the only
+  delta, the scenario passes **9/9** at the checkpoint
+  and the full suite is **1230 OK (skipped=25)** —
+  the delta over baseline is exactly the 9 scenario
+  tests. TRANSFERS; no negative transfer; the §5 gaps
+  are unchanged at both states;
+  `authority_effect=none`.
+
+### Claim classification for this addendum
+
+- Kernel behavior asserted by the fixed scenario:
+  **Verified** — executed at the fixed tree and at the
+  checkpoint, counts above.
+- The modeling of the repoint as two concrete
+  resolved destinations bound into the resource:
+  **Inferred** — the harness's modeling choice, as
+  with the original §6 mapping.
+- Incident facts: unchanged, **Recorded** as in §6.
+
+### Still owed after this pass
+
+Fresh human approval on the new head (the push
+dismisses the approvals seated on `b39381e7`), and
+human resolution of Codex thread
+`PRRT_kwDOUBywws69k49D`. This pass answers the
+finding; it does not resolve the thread, and no
+merge-readiness is claimed.

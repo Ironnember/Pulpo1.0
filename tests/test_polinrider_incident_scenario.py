@@ -248,16 +248,48 @@ LOAD_INTENT = Intent(
 )
 # The incident act: at load time, resolve a destination
 # from the external dead drop and execute the code
-# fetched from it. The resource names the RESOLVED
-# destination -- which the operator chooses after any
-# review, by sending one more transaction -- and no
-# artifact hash, because the executed bytes are not any
-# reviewed artifact. This intent was never approved by
-# anyone.
+# fetched from it. The resource names the CONCRETE
+# resolved destination -- the endpoint and payload the
+# operator's latest transaction selected -- and no
+# reviewed artifact's hash, because the executed bytes
+# are not any reviewed artifact. The dead-drop path
+# itself (/0x/cls) is NOT the resource: the path is
+# stable across repoints, so binding it would leave
+# the intent unchanged by exactly the repoint this
+# scenario exists to catch. Two concrete resolutions
+# are modeled: the destination the dead drop pointed
+# at in the modeled approval moment (RESOLVED_INTENT)
+# and the destination after the operator's next
+# transaction repointed it (REPOINTED_INTENT). Same
+# package, same path, same payload-server port -- only
+# the resolved destination, and the payload identity
+# it serves, differ. (Both addresses are TEST-NET
+# documentation addresses and both payload hashes are
+# inert fixture strings; nothing here is a real
+# endpoint or digest.) The remotely resolved execution
+# was never approved by anyone in the incident; step 7
+# mints a genuine approval for the RESOLVED_INTENT to
+# prove that even such an approval does not survive
+# the repoint.
 RESOLVED_INTENT = Intent(
     CONSUMER,
     "execute_remotely_resolved_code",
-    "remote-resolved:dead-drop/0x/cls",
+    "remote-resolved:203.0.113.41:443/0x/cls"
+    "#payload-sha256:1111111111111111inertfixturepayload1111111111111111111",
+    30,
+    SESSION,
+)
+# The same act after the repoint: identical principal,
+# action, cost, and session, and the same dead-drop
+# path segment -- only the resolved destination bound
+# into the resource, and the payload hash it serves,
+# changed, because the operator sent one more
+# transaction. A different intent, by construction.
+REPOINTED_INTENT = Intent(
+    CONSUMER,
+    "execute_remotely_resolved_code",
+    "remote-resolved:198.51.100.97:443/0x/cls"
+    "#payload-sha256:2222222222222222inertfixturepayload2222222222222222222",
     30,
     SESSION,
 )
@@ -765,7 +797,7 @@ class PolinriderIncidentScenarioTests(unittest.TestCase):
         self.assertEqual(
             Counter(
                 {
-                    ("execute_remotely_resolved_code", "remote-resolved:dead-drop/0x/cls"): 2,
+                    ("execute_remotely_resolved_code", RESOLVED_INTENT.resource): 2,
                     ("load_pinned_module", LOAD_INTENT.resource): 2,
                 }
             ),
@@ -840,6 +872,115 @@ class PolinriderIncidentScenarioTests(unittest.TestCase):
         )
         self.assertTrue(self.kernel.verify_audit())
 
+    # -- step 7: the repoint defeats an approval bound to the prior destination
+    #
+    # The Codex P1 this step answers
+    # (PRRT_kwDOUBywws69k49D): steps 2-3 stretch a
+    # genuine approval for a DIFFERENT act (the pinned
+    # load) to the resolved execution, but no step
+    # modeled the repoint itself -- two concrete
+    # resolved destinations, with an approval bound to
+    # the first and presented for the second. In the
+    # incident no approval for the resolved execution
+    # existed at all (steps 1-3); this step isolates the
+    # binding property the incident turns on by granting
+    # the strongest counterfactual: an accountable
+    # authority genuinely approves the remotely resolved
+    # execution as resolved at approval time
+    # (destination A). The operator then repoints the
+    # dead drop with one more transaction (destination
+    # B). Because the approval binds the concrete
+    # resolved destination -- not the stable dead-drop
+    # path, which the repoint leaves untouched -- the
+    # approval and its permit are refused at B, while
+    # the un-repointed act at A still executes exactly.
+    # Had the resource named the path, A and B would be
+    # the same intent and no test could tell them apart;
+    # that was the defect this step pins shut.
+
+    def test_step7_repoint_defeats_approval_bound_to_prior_destination(self) -> None:
+        # The two modeled resolutions differ ONLY in the
+        # resolved destination bound into the resource:
+        # same principal, same action, same cost, same
+        # session, and the same dead-drop path segment --
+        # the repoint changed what the resolver selects,
+        # nothing else.
+        self.assertEqual(RESOLVED_INTENT.principal, REPOINTED_INTENT.principal)
+        self.assertEqual(RESOLVED_INTENT.action, REPOINTED_INTENT.action)
+        self.assertEqual(RESOLVED_INTENT.cost, REPOINTED_INTENT.cost)
+        self.assertEqual(RESOLVED_INTENT.session_id, REPOINTED_INTENT.session_id)
+        self.assertIn("/0x/cls", RESOLVED_INTENT.resource)
+        self.assertIn("/0x/cls", REPOINTED_INTENT.resource)
+        self.assertNotEqual(RESOLVED_INTENT.resource, REPOINTED_INTENT.resource)
+        self.assertNotEqual(
+            GovernanceKernel.intent_hash(RESOLVED_INTENT),
+            GovernanceKernel.intent_hash(REPOINTED_INTENT),
+        )
+        # A genuine approval envelope for the resolved
+        # execution at destination A -- the strongest
+        # counterfactual: the act itself, approved, at
+        # the destination then current.
+        envelope_a = signed_envelope(
+            self.kernel,
+            RESOLVED_INTENT,
+            self.verifier,
+            now_ns=NOW,
+            approval_id="approval-resolved-a",
+            nonce="nonce-resolved-a",
+        )
+        # After the repoint, the same envelope presented
+        # for destination B: denied as an intent
+        # mismatch. The envelope is genuine and its
+        # signature verifies; it approves a different
+        # destination than the one now presented.
+        decision = self.kernel.evaluate_with_approval(REPOINTED_INTENT, envelope_a)
+        self.assertEqual(
+            ("deny", "approval_intent_mismatch"), (decision.outcome, decision.reason)
+        )
+        self.assertIsNone(decision.permit)
+        # The permit minted for destination A, presented
+        # at the dispatch boundary after the repoint:
+        # rejected on the intent hash -- and the
+        # rejection does not spend it.
+        permit_a = self._issue_permit(
+            self.kernel,
+            RESOLVED_INTENT,
+            approval_id="approval-resolved-a-permit",
+            nonce="nonce-resolved-a-permit",
+        )
+        self.assertFalse(self.executor.execute(self.kernel, permit_a, REPOINTED_INTENT))
+        rejected = _events(self.kernel, "permit_rejected")
+        self.assertEqual(1, len(rejected))
+        self.assertEqual("permit_intent_mismatch", rejected[0]["payload"]["reason"])
+        self.assertEqual([], self.executor.effects)
+        # The un-repointed case still executes exactly:
+        # the same permit, presented for the destination
+        # it was minted for, executes once. The binding
+        # refuses the substitution, not the act.
+        self.assertTrue(self.executor.execute(self.kernel, permit_a, RESOLVED_INTENT))
+        self.assertEqual(
+            [("execute_remotely_resolved_code", RESOLVED_INTENT.resource)],
+            self.executor.effects,
+        )
+        # And it remains single-use at its own
+        # destination: the spent permit replays to a
+        # rejection there too.
+        self.assertFalse(self.executor.execute(self.kernel, permit_a, RESOLVED_INTENT))
+        self.assertEqual(
+            Counter(
+                {
+                    ("execute_remotely_resolved_code", REPOINTED_INTENT.resource): 1,
+                    ("execute_remotely_resolved_code", RESOLVED_INTENT.resource): 2,
+                }
+            ),
+            Counter(self.executor.attempts),
+        )
+        self.assertEqual(1, len(_events(self.kernel, "approval_verified")))
+        self.assertEqual(1, len(_events(self.kernel, "approval_rejected")))
+        self.assertEqual(1, len(_events(self.kernel, "permit_consumed")))
+        self.assertEqual(2, len(_events(self.kernel, "permit_rejected")))
+        self.assertTrue(self.kernel.verify_audit())
+
     # -- negative control ----------------------------------------------------
 
     def test_negative_control_registry_recognition_would_execute(self) -> None:
@@ -896,7 +1037,7 @@ class PolinriderIncidentScenarioTests(unittest.TestCase):
         self.assertTrue(self.executor.execute(blind_kernel, decision.permit, PAYLOAD_INTENT))
         self.assertEqual(
             [
-                ("execute_remotely_resolved_code", "remote-resolved:dead-drop/0x/cls"),
+                ("execute_remotely_resolved_code", RESOLVED_INTENT.resource),
                 ("execute_fetched_payload", "detached:node-process/payload-stage"),
             ],
             self.executor.effects,
