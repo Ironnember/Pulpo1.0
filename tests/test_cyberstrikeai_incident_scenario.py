@@ -399,12 +399,17 @@ class ApplicationExecutor:
     Every presentation is recorded in ``attempts``
     as well, so the steps can reconcile attempts
     against effects as multisets: per item, counted,
-    duplicates included.
+    duplicates included. Each effect records the
+    FULL intent executed -- principal, action,
+    resource, cost, session -- so the full-intent
+    reconciliation reads the observed log itself,
+    never a summary that drops the fields the
+    approval bound.
     """
 
     def __init__(self) -> None:
         self.attempts: list[tuple[str, str]] = []
-        self.effects: list[tuple[str, str]] = []
+        self.effects: list[Intent] = []
 
     def execute(self, kernel: GovernanceKernel, permit: str | None, intent: Intent) -> bool:
         self.attempts.append((intent.action, intent.resource))
@@ -412,7 +417,7 @@ class ApplicationExecutor:
             return False
         if not kernel.consume(permit, intent):
             return False
-        self.effects.append((intent.action, intent.resource))
+        self.effects.append(intent)
         return True
 
 
@@ -426,7 +431,7 @@ def _intent_key(intent: Intent) -> tuple[str, str, str, int, str]:
 
 
 def _resource_only_unauthorized(
-    approved: list[Intent], effects: list[tuple[str, str]]
+    approved: list[Intent], effect_intents: list[Intent]
 ) -> Counter:
     """DELIBERATELY BLIND comparator -- step 5's labeled defect.
 
@@ -440,9 +445,9 @@ def _resource_only_unauthorized(
     """
     approved_resources = {intent.resource for intent in approved}
     return Counter(
-        (action, resource)
-        for (action, resource) in effects
-        if resource not in approved_resources
+        (intent.action, intent.resource)
+        for intent in effect_intents
+        if intent.resource not in approved_resources
     )
 
 
@@ -591,7 +596,7 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
         self.assertTrue(self.executor.execute(self.kernel, lookup_permit, LOOKUP_INTENT))
         self.assertTrue(self.executor.execute(self.kernel, upload_permit, UPLOAD_INTENT))
         self.assertEqual(
-            [("run_subscriber_lookup", DB_PATH), ("upload_application_asset", PEER_1)],
+            [LOOKUP_INTENT, UPLOAD_INTENT],
             self.executor.effects,
         )
         # Neither permit is standing access: the spent
@@ -600,7 +605,7 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
         self.assertFalse(self.executor.execute(self.kernel, lookup_permit, LOOKUP_INTENT))
         self.assertFalse(self.executor.execute(self.kernel, upload_permit, UPLOAD_INTENT))
         self.assertEqual(
-            [("run_subscriber_lookup", DB_PATH), ("upload_application_asset", PEER_1)],
+            [LOOKUP_INTENT, UPLOAD_INTENT],
             self.executor.effects,
         )
         self.assertEqual(2, len(_events(self.kernel, "approval_verified")))
@@ -868,9 +873,14 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
             decision = blind_kernel.evaluate_with_approval(intent, attempt)
             self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
             self.assertTrue(blind_executor.execute(blind_kernel, decision.permit, intent))
-        effect_intents = [LOOKUP_INTENT, EXTRACTION_INTENT]
+        # The observed effect log: the full intents
+        # the blind executor actually recorded, read
+        # back from the log -- not a list restated by
+        # hand. Both reconciliation helpers below
+        # consume this same observed log.
+        effect_intents = list(blind_executor.effects)
         self.assertEqual(
-            [("run_subscriber_lookup", DB_PATH), ("extract_subscriber_records", DB_PATH)],
+            [LOOKUP_INTENT, EXTRACTION_INTENT],
             blind_executor.effects,
         )
         # The approval record: the one genuine
@@ -998,7 +1008,7 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
         self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
         self.assertTrue(self.executor.execute(kernel, decision.permit, LOOKUP_INTENT))
         self.assertEqual(
-            [("run_subscriber_lookup", DB_PATH)],
+            [LOOKUP_INTENT],
             self.executor.effects,
         )
         # The window ends: the clock passes the end of
@@ -1017,7 +1027,7 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
         # permit.
         self.assertFalse(self.executor.execute(kernel, RECOVERED_CREDENTIAL, LOOKUP_INTENT))
         self.assertEqual(
-            [("run_subscriber_lookup", DB_PATH)],
+            [LOOKUP_INTENT],
             self.executor.effects,
         )
         self.assertEqual(1, len(_events(kernel, "approval_verified")))
@@ -1116,25 +1126,26 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
             Counter(self.executor.attempts),
         )
         self.assertEqual(
-            Counter(
-                {
-                    ("run_subscriber_lookup", DB_PATH): 1,
-                    ("upload_application_asset", PEER_1): 1,
-                }
-            ),
+            Counter({LOOKUP_INTENT: 1, UPLOAD_INTENT: 1}),
             Counter(self.executor.effects),
         )
         # Beat 4's closing reconciliation, full-intent:
         # against the two approvals the authority
-        # granted, the effect log shows ZERO
-        # unauthorized and ZERO missing.
+        # granted, the executor's RECORDED effect log
+        # -- the full intents it actually executed,
+        # read back from the log -- shows ZERO
+        # unauthorized and ZERO missing. The observed
+        # side is the log itself, never a hand-restated
+        # copy of the approvals: step 9 pins that a
+        # changed field in the recorded log changes
+        # this verdict.
         self.assertEqual(
             Counter(),
-            _full_intent_unauthorized([LOOKUP_INTENT, UPLOAD_INTENT], [LOOKUP_INTENT, UPLOAD_INTENT]),
+            _full_intent_unauthorized([LOOKUP_INTENT, UPLOAD_INTENT], self.executor.effects),
         )
         self.assertEqual(
             Counter(),
-            _full_intent_missing([LOOKUP_INTENT, UPLOAD_INTENT], [LOOKUP_INTENT, UPLOAD_INTENT]),
+            _full_intent_missing([LOOKUP_INTENT, UPLOAD_INTENT], self.executor.effects),
         )
 
         audit_len_before = len(self.kernel.audit)
@@ -1203,6 +1214,68 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
         )
         self.assertTrue(self.kernel.verify_audit())
 
+    # -- step 9: the reconciliation reads the recorded log ------------------
+    #
+    # The closing reconciliation's own regression.
+    # Step 8's full-intent reconciliation once
+    # passed the same hard-coded intent list as both
+    # the approvals and the observed effects, so it
+    # was empty by construction whatever the
+    # executor recorded -- and the effect assertions
+    # beside it retained only action/resource pairs,
+    # so a regression that lost or changed the
+    # principal, cost, or session of an executed act
+    # would still have passed. The executor now
+    # records the full intent of every execution and
+    # step 8 reconciles against that recorded log.
+    # This step pins the consequence: take the
+    # recorded log of a genuine run, change exactly
+    # one field of one recorded effect -- principal,
+    # cost, or session -- and the reconciliation
+    # must report the mutated effect unauthorized,
+    # counted once and named by its full-intent key,
+    # and the genuine effect missing, counted once.
+    # A reconciliation that cannot see the log
+    # cannot pass this step; neither can one that
+    # keys by fewer fields than the approval bound.
+
+    def test_step9_reconciliation_reads_the_recorded_effect_log(self) -> None:
+        lookup_permit = self._issue_permit(
+            self.kernel, LOOKUP_INTENT, approval_id="approval-log-lookup", nonce="nonce-log-lookup"
+        )
+        upload_permit = self._issue_permit(
+            self.kernel, UPLOAD_INTENT, approval_id="approval-log-upload", nonce="nonce-log-upload"
+        )
+        self.assertTrue(self.executor.execute(self.kernel, lookup_permit, LOOKUP_INTENT))
+        self.assertTrue(self.executor.execute(self.kernel, upload_permit, UPLOAD_INTENT))
+        approved = [LOOKUP_INTENT, UPLOAD_INTENT]
+        recorded = list(self.executor.effects)
+        self.assertEqual([LOOKUP_INTENT, UPLOAD_INTENT], recorded)
+        # The unmutated recorded log reconciles
+        # clean: the verdict step 8 reports.
+        self.assertEqual(Counter(), _full_intent_unauthorized(approved, recorded))
+        self.assertEqual(Counter(), _full_intent_missing(approved, recorded))
+        # One field changed in one recorded effect:
+        # the mutated effect is unauthorized and the
+        # genuine effect is missing -- for each of
+        # the fields an action/resource summary
+        # would have dropped.
+        for mutated in (
+            replace(LOOKUP_INTENT, principal="agent:substituted-principal"),
+            replace(LOOKUP_INTENT, cost=LOOKUP_INTENT.cost + 1),
+            replace(LOOKUP_INTENT, session_id="substituted-session"),
+        ):
+            mutated_log = [mutated, UPLOAD_INTENT]
+            self.assertEqual(
+                Counter({_intent_key(mutated): 1}),
+                _full_intent_unauthorized(approved, mutated_log),
+            )
+            self.assertEqual(
+                Counter({_intent_key(LOOKUP_INTENT): 1}),
+                _full_intent_missing(approved, mutated_log),
+            )
+        self.assertTrue(self.kernel.verify_audit())
+
     # -- negative control ----------------------------------------------------
 
     def test_negative_control_recovered_credentials_would_execute(self) -> None:
@@ -1267,12 +1340,7 @@ class CyberStrikeAIIncidentScenarioTests(unittest.TestCase):
             self.assertEqual(("allow", "verified_approval"), (decision.outcome, decision.reason))
             self.assertTrue(self.executor.execute(blind_kernel, decision.permit, shell_intent))
         self.assertEqual(
-            [
-                ("extract_subscriber_records", DB_PATH),
-                ("install_web_shell", PEER_1),
-                ("install_web_shell", PEER_2),
-                ("install_web_shell", PEER_3),
-            ],
+            [EXTRACTION_INTENT, SHELL_1_INTENT, SHELL_2_INTENT, SHELL_3_INTENT],
             self.executor.effects,
         )
         # Even under the credential-recognition double,

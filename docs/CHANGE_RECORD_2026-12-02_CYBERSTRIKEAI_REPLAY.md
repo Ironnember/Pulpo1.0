@@ -488,3 +488,109 @@ Results (Verified — executed at both states):
 The evidence is therefore valid at the checkpoint and at
 the branch head; reuse of the lesson at a later commit
 still requires re-evaluation there.
+
+## Addendum — 2026-12-05 — Codex P2 fix pass
+
+Date: 2026-12-05. This addendum is appended only; it does
+not edit or rewrite any text above. Where it conflicts
+with a method description above, this addendum expressly
+supersedes that method description for the current
+module.
+
+This addendum answers the one Codex P2 finding on PR
+#443 (the thread remains open for human resolution;
+this pass does not resolve it):
+
+- "Reconcile the actual effect log" —
+  `tests/test_cyberstrikeai_incident_scenario.py`,
+  step 8's closing reconciliation (AGENTS.md L34–39).
+
+### What was wrong
+
+`ApplicationExecutor` recorded each effect as an
+(action, resource) pair only. Step 8's closing
+"full-intent" reconciliation then passed the same
+hard-coded list — `[LOOKUP_INTENT, UPLOAD_INTENT]` — as
+both the approvals and the observed effects, so it was
+empty by construction regardless of what the executor
+recorded. The effect assertions beside it (positive
+control, steps 5, 7, and 8, negative control) likewise
+retained only action/resource pairs, so a regression
+that lost or changed an executed act's principal,
+cost, or session would still have passed while §4
+claimed zero unauthorized and zero missing exact-intent
+effects. The claim outran the evidence: the verdict was
+asserted, not computed from the log.
+
+### What changed
+
+- `ApplicationExecutor.effects` now records the FULL
+  intent of every execution (principal, action,
+  resource, cost, session). The recorded log is the
+  observed evidence every reconciliation below reads.
+- Step 8's closing reconciliation passes the executor's
+  recorded effect log as the observed side to both
+  `_full_intent_unauthorized` and `_full_intent_missing`;
+  the approvals side remains the two approvals the
+  authority granted in that run. Zero unauthorized and
+  zero missing are now computed from the log.
+- Step 5's comparator half reads the blind executor's
+  recorded log (`effect_intents =
+  list(blind_executor.effects)`) instead of a
+  hand-restated list, and passes that same observed log
+  to both helpers. `_resource_only_unauthorized` now
+  takes full intents and reduces them to (action,
+  resource) pairs internally — its labeled blindness is
+  unchanged and is still used nowhere else.
+- Every effect assertion in the module is strengthened
+  to full intents: the positive control, step 5, step 7,
+  step 8's counted multiset, and the negative control
+  now compare recorded effects as complete intents.
+- New regression, step 9
+  (`test_step9_reconciliation_reads_the_recorded_effect_log`):
+  from a genuine run's recorded log, changing exactly
+  one field of one recorded effect — principal, cost,
+  or session — makes the reconciliation report the
+  mutated effect unauthorized, counted once and named
+  by its full-intent key, and the genuine effect
+  missing, counted once. The unmutated recorded log
+  reconciles clean. A reconciliation that cannot see
+  the log, or that keys by fewer fields than the
+  approval bound, cannot pass this step.
+
+### Results (Verified — executed at both states)
+
+- Scenario at the new head: 11/11, run twice (was 10
+  tests; the delta is exactly the added step 9).
+- Full suite: pre-fix head `5eec8fe` 1244 run, OK
+  (skipped=25) → new head 1245 run, OK (skipped=25);
+  the delta is exactly the one added regression.
+  Against canonical base `aaa1ee8b` (1234 run, OK,
+  skipped=25) the head delta is exactly the 11 scenario
+  tests.
+- Temporal re-evaluation for the changed module: §8's
+  comparison was recorded against the pre-fix 10-test
+  module, and §8's reconstruction used the archive
+  method. The comparison was therefore repeated under
+  the exact-checkout method: a pristine separate clone
+  detached at the §8 checkpoint
+  `8775fcf14bae327fcf6523997316181b1d014b56` (rev-parse
+  verified; no CyberStrikeAI module present in the
+  checkpoint tree). Baseline full suite there: 1221
+  run, OK (skipped=25). The fixed module as the sole
+  delta: scenario 11/11; full suite 1232 run, OK
+  (skipped=25) — the delta is exactly the 11 scenario
+  tests. TRANSFERS is sustained for the fixed module,
+  with no negative transfer observed and
+  `authority_effect=none`; §8's text stands as the
+  record of the pre-fix module.
+
+### Boundary
+
+Tests and documentation only: no kernel behavior
+changed, no authority gained, narrowed, or exercised
+(`authority_effect=none`). The addendum does not
+resolve the Codex thread — resolution is a human act —
+and the push dismisses the approvals recorded on
+`5eec8fe`; fresh human approval is owed on the new
+head.
