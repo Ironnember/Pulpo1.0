@@ -636,3 +636,66 @@ sets in each.)
 The evidence is therefore valid at the checkpoint and
 at the worktree head; reuse of the lesson at a later
 commit still requires re-evaluation there.
+
+## Addendum — 2026-12-05: temporal-transfer evidence rerun in an exact-SHA Git checkout
+
+What was wrong. Section 8's temporal-transfer evidence
+was produced in a tree reconstructed by `git archive`
+at `aaa1ee8b…` — a copy of the historical tree with no
+`.git` directory. The temporal-replay requirement in
+AGENTS.md is to reconstruct the historical checkpoint
+by exact commit SHA without rewriting or copying the
+historical tree, so the archive method does not
+satisfy it (Codex P1, review thread
+`PRRT_kwDOUBywws6_6BAl`). The archive environment also
+distorted the counts it reported: its baseline was
+1218 tests run with 4 errors, because test discovery
+and the git/subprocess helpers behaved differently in
+a tree with no `.git`.
+
+Compliant rerun. Executed 2026-12-05 under the
+flagged-code approval for the exact revisions (branch
+head `0f7ebdec…` and checkpoint `aaa1ee8b…`), in a
+disposable environment with no credentials and no
+network. The checkpoint was reconstructed as a
+detached Git worktree at exactly
+`aaa1ee8b399133b9c7f25a8ced5a371db2c8211f` with its
+`.git` context present — no `git archive`, no copied
+tree. The baseline full suite ran there under the
+canonical command; the scenario module from the
+branch head was then added to that tree as the only
+delta and run twice, followed by the full suite.
+
+Corrected results (Verified — executed at the
+checkpoint in the compliant environment):
+
+- Baseline at `aaa1ee8b…` (detached worktree): 1234
+  tests run, OK (skipped=25), zero failures and zero
+  errors — identical to the worktree baseline
+  recorded in section 4.
+- Scenario at `aaa1ee8b…`: all 10 tests pass, in
+  each of two consecutive runs with identical
+  verdicts.
+- Checkpoint plus lesson, full suite: 1244 tests
+  run, OK (skipped=25). The delta from the
+  checkpoint baseline is exactly the 10 scenario
+  tests, and the failure sets at baseline and at
+  baseline-plus-lesson are identical (both empty).
+- The archive-era figures in section 8 (1218
+  baseline / 1228 with the lesson, the identical 4
+  errors) are superseded: the 4 errors and the
+  16-test discovery gap were artifacts of the
+  `.git`-less copy, confirmed by their absence when
+  the same tree state runs with its Git context
+  present.
+- Classification unchanged, now on a compliant
+  method: TRANSFERS at `aaa1ee8b…`; NO EFFECT
+  (`authority_effect=none` — the lesson is tests and
+  documentation only); NEGATIVE TRANSFER: none
+  observed. Section 8's transfer verdict stands; its
+  method and counts are corrected by this addendum.
+
+Branch-head verification in the same environment:
+the scenario runs 10/10 in each of two runs and the
+full suite at `0f7ebdec…` runs 1244 tests, OK
+(skipped=25), matching section 4.
