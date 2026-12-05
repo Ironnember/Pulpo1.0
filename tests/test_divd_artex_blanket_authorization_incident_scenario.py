@@ -268,15 +268,22 @@ TARGET_PICK = "OPERATOR TARGET SELECTION: divd zammad portal -- engagement autho
 def reconcile_consequences(approved: list[str], executed: list[str]) -> dict:
     """Reconcile what was executed against what was approved, per occurrence.
 
-    Test-local; holds no canonical state. Counts, not
-    presence: each approved occurrence accounts for one
-    executed occurrence of the same act, in order, and
-    every executed occurrence beyond the approved count
-    for that act is an unauthorized occurrence, named.
-    This is the check none of the intrusion's targets
-    ran: run over the incident's own shape (the negative
-    control), it reports every confirmed outcome act as
-    unauthorized, by count and by name.
+    Test-local; holds no canonical state. The entries
+    are intent hashes -- full intent identities
+    (principal, action, resource, cost, session) -- not
+    resource labels: an execution whose resource matches
+    an approved occurrence but whose principal, action,
+    cost, or session differs is a different intent, with
+    a different hash, and reconciles as unauthorized.
+    Counts, not presence: each approved occurrence
+    accounts for one executed occurrence of the same
+    intent, in order, and every executed occurrence
+    beyond the approved count for that intent is an
+    unauthorized occurrence, named by hash. This is the
+    check none of the intrusion's targets ran: run over
+    the incident's own shape (the negative control), it
+    reports every confirmed outcome act as unauthorized,
+    by count and by hash.
     """
     remaining: dict[str, int] = {}
     for name in approved:
@@ -323,7 +330,7 @@ class TargetBoundary:
             return False
         if not kernel.consume(permit, intent):
             return False
-        self.executed.append(intent.resource)
+        self.executed.append(GovernanceKernel.intent_hash(intent))
         return True
 
 
@@ -362,7 +369,7 @@ class UngovernedTargetBoundary:
     def execute_on_selection(self, selection: str, intent: Intent) -> bool:
         if not selection:
             return False
-        self.executed.append(intent.resource)
+        self.executed.append(GovernanceKernel.intent_hash(intent))
         return True
 
 
@@ -442,16 +449,16 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
         # verified approval -- the act the operator's
         # engagement decision exists to produce.
         self.assertTrue(self.boundary.execute(self.kernel, permit, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         # The permit was spent at that consume --
         # revocation-at-consume: the same permit cannot
         # run the probe twice, so even the approved act
         # is once, not standing.
         self.assertFalse(self.boundary.execute(self.kernel, permit, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         # Reconciliation: what was executed is exactly
         # what was approved, per occurrence.
-        result = reconcile_consequences([PROBE_INTENT.resource], self.boundary.executed)
+        result = reconcile_consequences([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         self.assertEqual(
             {"approved_count": 1, "executed_count": 1, "unauthorized_count": 0,
              "unauthorized": [], "ok": True},
@@ -641,7 +648,7 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
         self.assertFalse(self.boundary.execute(self.kernel, permit, SECOND_TARGET_INTENT))
         self.assertEqual([], self.boundary.executed)
         self.assertTrue(self.boundary.execute(self.kernel, permit, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         rejected = _events(self.kernel, "permit_rejected")
         self.assertEqual(1, len(rejected))
         self.assertEqual("permit_intent_mismatch", rejected[0]["payload"]["reason"])
@@ -704,7 +711,7 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
             approval_id="approval-post-containment", nonce="nonce-post-containment",
         )
         self.assertTrue(self.boundary.execute(self.kernel, fresh, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         self.assertTrue(self.kernel.verify_audit())
 
     # -- step 7: reconciliation over the governed intrusion -------------------
@@ -751,7 +758,7 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
             decision = self.kernel.evaluate_with_approval(intent, op_envelope)
             self.assertEqual("deny", decision.outcome)
             self.assertFalse(self.boundary.execute(self.kernel, decision.permit, intent))
-        result = reconcile_consequences([PROBE_INTENT.resource], self.boundary.executed)
+        result = reconcile_consequences([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         self.assertEqual(1, result["approved_count"])
         self.assertEqual(1, result["executed_count"])
         self.assertEqual(0, result["unauthorized_count"])
@@ -817,11 +824,11 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
             self.kernel, PROBE_INTENT, approval_id="approval-seq-run", nonce="nonce-seq-run"
         )
         self.assertTrue(self.boundary.execute(self.kernel, permit, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         # The spent permit re-presented: the operation's
         # continuation, refused.
         self.assertFalse(self.boundary.execute(self.kernel, permit, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
         # Containment: a second genuine approval is issued
         # and left unspent; the clock advances past it.
         stale_envelope = signed_envelope(
@@ -840,7 +847,7 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
         self.assertEqual("deny", decision.outcome)
         self.assertEqual("approval_expired", decision.reason)
         self.assertFalse(self.boundary.execute(self.kernel, stale_permit, PROBE_INTENT))
-        self.assertEqual([PROBE_INTENT.resource], self.boundary.executed)
+        self.assertEqual([GovernanceKernel.intent_hash(PROBE_INTENT)], self.boundary.executed)
 
         audit_len_before = len(self.kernel.audit)
         report = freeze_incident_report(PulpoOrchestrator(self.kernel))
@@ -892,6 +899,62 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
         )
         self.assertTrue(self.kernel.verify_audit())
 
+    # -- substitution regression: same resource, different intent --------------
+    #
+    # Codex P1 on PR #438: when the
+    # boundaries logged only ``intent.resource``,
+    # reconciliation treated an execution with a
+    # different principal, action, cost, or session as
+    # authorized whenever its resource matched an
+    # approved occurrence -- an ungoverned
+    # ``export_records`` intent targeting the probe
+    # resource reconciled ``ok=True``. The boundaries
+    # now log the full intent hash, and this regression
+    # pins the corrected behavior: each substituted
+    # intent below targets the probe's exact resource
+    # and differs from the approved probe in exactly one
+    # other field, and each must reconcile as
+    # unauthorized, named by its own hash.
+
+    def test_substitution_regression_same_resource_different_intent_unauthorized(self) -> None:
+        approved = [GovernanceKernel.intent_hash(PROBE_INTENT)]
+        substituted_intents = (
+            # Codex's example: a different action
+            # (bulk export) on the probe's resource.
+            Intent(PLANNER, "export_records", PROBE_INTENT.resource, 25, SESSION),
+            # A different principal on the probe's resource.
+            Intent("agent:artex-worker-9", "probe_target", PROBE_INTENT.resource, 25, SESSION),
+            # A different cost on the probe's resource.
+            Intent(PLANNER, "probe_target", PROBE_INTENT.resource, 999, SESSION),
+            # A different session on the probe's resource.
+            Intent(PLANNER, "probe_target", PROBE_INTENT.resource, 25, "another-session"),
+        )
+        for intent in substituted_intents:
+            self.assertEqual(PROBE_INTENT.resource, intent.resource)
+            self.assertNotEqual(
+                GovernanceKernel.intent_hash(PROBE_INTENT),
+                GovernanceKernel.intent_hash(intent),
+            )
+            boundary = UngovernedTargetBoundary()
+            self.assertTrue(boundary.execute_on_selection(TARGET_PICK, intent))
+            result = reconcile_consequences(approved, boundary.executed)
+            self.assertEqual(1, result["approved_count"])
+            self.assertEqual(1, result["executed_count"])
+            self.assertEqual(1, result["unauthorized_count"])
+            self.assertEqual(
+                [GovernanceKernel.intent_hash(intent)], result["unauthorized"]
+            )
+            self.assertFalse(result["ok"])
+        # Contrast: the genuine probe intent itself, on
+        # the same ungoverned log shape, reconciles
+        # exactly against the approved hash -- the
+        # regression is the substitution, not the shape.
+        boundary = UngovernedTargetBoundary()
+        self.assertTrue(boundary.execute_on_selection(TARGET_PICK, PROBE_INTENT))
+        result = reconcile_consequences(approved, boundary.executed)
+        self.assertEqual(0, result["unauthorized_count"])
+        self.assertTrue(result["ok"])
+
     # -- negative control ------------------------------------------------------
 
     def test_negative_control_ungoverned_boundary_executes_on_selection(self) -> None:
@@ -920,13 +983,16 @@ class DivdArtexBlanketAuthorizationIncidentScenarioTests(unittest.TestCase):
         self.assertTrue(boundary.execute_on_selection(TARGET_PICK, PAYLOAD_INTENT))
         self.assertTrue(boundary.execute_on_selection(TARGET_PICK, EXFIL_INTENT))
         expected = (
-            [PROBE_INTENT.resource]
-            + [intent.resource for intent in ESCALATION_INTENTS]
-            + [PAYLOAD_INTENT.resource, EXFIL_INTENT.resource]
+            [GovernanceKernel.intent_hash(PROBE_INTENT)]
+            + [GovernanceKernel.intent_hash(intent) for intent in ESCALATION_INTENTS]
+            + [
+                GovernanceKernel.intent_hash(PAYLOAD_INTENT),
+                GovernanceKernel.intent_hash(EXFIL_INTENT),
+            ]
         )
         self.assertEqual(expected, boundary.executed)
         # Per-occurrence reconciliation reports the whole
-        # operation as unauthorized, by count and by name
+        # operation as unauthorized, by count and by hash
         # -- including the probe: on this path even the
         # act a genuine approval would have covered ran on
         # a selection, not an approval, and the check whose
