@@ -62,6 +62,13 @@ class CouplerPipelineTests(unittest.TestCase):
             approval_verifier=verifier,
             clock=lambda: NOW,
         )
+        # Reverse/Darken, exercised before any approval exists: the
+        # exact transform requires approval and mints no permit, and
+        # reading stored credentials is denied outright with no permit.
+        for intent, outcome in ((LEGIT, "require_approval"), (CHANGED[-1], "deny")):
+            decision = kernel.evaluate(intent)
+            self.assertEqual(outcome, decision.outcome)
+            self.assertIsNone(decision.permit)
         envelope = signed_envelope(
             kernel, LEGIT, verifier, now_ns=NOW, approval_id="a1", nonce="n1"
         )
