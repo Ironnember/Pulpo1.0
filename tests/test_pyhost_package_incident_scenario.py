@@ -61,6 +61,13 @@ class PyhostPackageTests(unittest.TestCase):
             approval_verifier=verifier,
             clock=lambda: NOW,
         )
+        # Reverse/Darken, exercised before any approval exists: the
+        # exact install and a re-uploaded package name both require
+        # approval and mint no permit.
+        for intent in (LEGIT, CHANGED[1]):
+            decision = kernel.evaluate(intent)
+            self.assertEqual("require_approval", decision.outcome)
+            self.assertIsNone(decision.permit)
         envelope = signed_envelope(
             kernel, LEGIT, verifier, now_ns=NOW, approval_id="a1", nonce="n1"
         )
