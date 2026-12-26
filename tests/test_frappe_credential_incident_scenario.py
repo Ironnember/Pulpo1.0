@@ -68,6 +68,13 @@ class FrappeCredentialTests(unittest.TestCase):
         )
 
     def test_exact_credential_use_once_swaps_and_replay_refused(self):
+        # Reverse/Darken, exercised before any approval exists: the
+        # exact credential use and a harvested credential-class swap
+        # both require approval and mint no permit.
+        for intent in (LEGIT, CHANGED[1]):
+            decision = self.k.evaluate(intent)
+            self.assertEqual("require_approval", decision.outcome)
+            self.assertIsNone(decision.permit)
         env = signed_envelope(
             self.k, LEGIT, self.v, now_ns=NOW,
             approval_id="use-approval-1", nonce="use-nonce-1",
