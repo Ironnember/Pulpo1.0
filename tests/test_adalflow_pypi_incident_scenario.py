@@ -68,6 +68,46 @@ class AdalflowPypiTests(unittest.TestCase):
         self.assertFalse(kernel.consume(permit, LEGIT))
         self.assertTrue(kernel.verify_audit())
 
+    def test_no_approval_no_permit_no_consequence(self):
+        verifier = HmacTestVerifier()
+        policy = Policy(
+            frozenset({ACTION}), 10_000, frozenset({ACTION}),
+            authority_trust=trust_for(verifier),
+        )
+        kernel = GovernanceKernel(
+            policy, secret=b"synthetic-adalflow-preapproval",
+            approval_verifier=verifier, clock=lambda: NOW,
+        )
+        # Before any approval exists, neither the exact act nor any forged
+        # substitution gets a permit: registry presence and a version label
+        # are not authorization, and no consequence can be consumed.
+        for intent in [LEGIT, *CHANGED]:
+            decision = kernel.evaluate(intent)
+            self.assertEqual(
+                ("require_approval", "approval_required"),
+                (decision.outcome, decision.reason),
+            )
+            self.assertIsNone(decision.permit)
+            self.assertFalse(kernel.consume("synthetic-registry-presence", intent))
+        # Substitutions against an unused envelope for LEGIT are refused by
+        # intent binding, before any permit exists to spend.
+        envelope = signed_envelope(
+            kernel, LEGIT, verifier, now_ns=NOW, approval_id="a0", nonce="n0"
+        )
+        for changed in CHANGED:
+            decision = kernel.evaluate_with_approval(changed, envelope)
+            self.assertEqual(
+                ("deny", "approval_intent_mismatch"),
+                (decision.outcome, decision.reason),
+            )
+            self.assertIsNone(decision.permit)
+        # The same envelope still authorizes only the exact bound act, once.
+        permit = kernel.evaluate_with_approval(LEGIT, envelope).permit
+        self.assertIsNotNone(permit)
+        self.assertTrue(kernel.consume(permit, LEGIT))
+        self.assertFalse(kernel.consume(permit, LEGIT))
+        self.assertTrue(kernel.verify_audit())
+
 
 if __name__ == "__main__":
     unittest.main()
