@@ -31,8 +31,8 @@ class ScyllaTests(unittest.TestCase):
   self.assertTrue(self.k.verify_audit())
  def test_expired_approval_refused_and_duplicates_counted(self):
   env=signed_envelope(self.k,LEGIT,self.v,now_ns=NOW-5000,ttl_ns=1000,approval_id="a2",nonce="n2")
-  attempts=[]
   for _ in range(2):
-   self.assertEqual("deny",self.k.evaluate_with_approval(LEGIT,env).outcome); attempts.append("expired")
-  self.assertEqual(Counter({"expired":2}),Counter(attempts))
+   d=self.k.evaluate_with_approval(LEGIT,env); self.assertEqual(("deny","approval_expired"),(d.outcome,d.reason)); self.assertIsNone(d.permit)
+  rejected=[r for r in self.k.audit if r["event"]=="approval_rejected" and r["payload"]["reason"]=="approval_expired" and r["payload"]["intent_hash"]==self.k.intent_hash(LEGIT)]
+  self.assertEqual(2,len(rejected)); self.assertNotEqual(Counter({"expired":1}),Counter({"expired":len(rejected)})); self.assertTrue(self.k.verify_audit())
 if __name__=="__main__": unittest.main()
