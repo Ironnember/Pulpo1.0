@@ -1,0 +1,14 @@
+# Change record — Incident replays batch 00 (2026-12-28)
+
+Test-only synthetic, no production code, no product/credential/exploit/attacker code. Nineteen incident seams, one test file each: Swarm bee-js release identity; Cursor Fireworks key exposure; DigiCert unassigned-account archive; GitBook SSO agent access; Bookoff member data; Wellington IT / Irish credit unions saved payees; VMware vCenter SRP administrator sessions; Railway testing agent / Primcloud; Meta Muse unauthorized actions; European Commission ARTEX; OpenAI email-forwarding scripts; TrustedSec agent swarm; wfx-loot CI secret stealer; Bell Canada agentic breach; ScreenConnect SCKit blank key; Quantum Systems QBase update; strutil-core RubyGem; Chainstack Grafana/MCP pivot; Bitdefender poisoned agent repos.
+
+1. Failure: in each incident shape a trusted channel, valid credential, blank/default key, repository instruction, vendor update path, or agent mandate was treated as authority for an act broader than, or different from, any exact act a named human approved. Per-incident sources, dates, and recorded details are in each test file's docstring; several batch rows were truncated and those files say so.
+2. Authority unchanged; no authority gained or narrowed. No kernel changes.
+3. Test audit/permit only; denied attempts append audit records with authority_effect=none, no canonical state mutation exposed.
+4. Evidence: before any approval each exact act requires approval and mints no permit and each incident-shaped different act is denied outright with no permit; under the genuine signed permit every stretched/swapped variant (scope, target, identity/principal, session, digest, environment, recipient, or command as applicable per file) is denied and does not consume the permit; the exact approved act consumes once; replay is refused; the audit chain verifies.
+5. Boundary: proves kernel behavior at this commit for these synthetic acts only; proves nothing about the named parties, products, sources, or any deployment.
+6. Claims: incident shapes Recorded per the sources named in each docstring, not Verified here; truncated-row details and per-incident unknowns remain Unknown; mapping to permit binding Inferred.
+7. Legacy scan only; no legacy control path copied. House form mirrors PR #471's synthetic replay.
+8. No historical checkpoint manufactured; no temporal-transfer claim.
+
+Eight-pass: Flip swapped target/identity refused; Reverse incident-shaped different act before approval gets no permit; Invert a trusted channel/credential/instruction file is not a permit; Inside-Out scope widened from inside a legitimate session refused; Darken no approval, no consequence; Lighten exact approved act consumes once; Amplify variants counted in loop, each refused without consuming; Negate replay refused.
