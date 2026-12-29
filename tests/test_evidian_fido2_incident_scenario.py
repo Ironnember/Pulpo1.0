@@ -118,12 +118,25 @@ class EvidianFido2Tests(unittest.TestCase):
             self.k, ENROLL, self.v, now_ns=NOW,
             approval_id="enroll-approval-1", nonce="enroll-nonce-1",
         )
+        # Substitutions first, against the still-unused envelope, so each
+        # denial must come from its own binding check and cannot pass on
+        # replay protection alone.
+        expected_reasons = [
+            "approval_session_mismatch",  # unauthenticated registrant/session
+            "approval_intent_mismatch",  # credential digest swap
+            "approval_intent_mismatch",  # account swap
+            "approval_intent_mismatch",  # enrollment nonce swap
+            "approval_session_mismatch",  # session swap
+        ]
+        for changed, reason in zip(CHANGED, expected_reasons):
+            decision = self.k.evaluate_with_approval(changed, env)
+            self.assertEqual(
+                ("deny", reason), (decision.outcome, decision.reason)
+            )
+            self.assertIsNone(decision.permit)
         permit = self.k.evaluate_with_approval(ENROLL, env).permit
         self.assertIsNotNone(permit)
         for changed in CHANGED:
-            self.assertEqual(
-                "deny", self.k.evaluate_with_approval(changed, env).outcome
-            )
             self.assertFalse(self.k.consume(permit, changed))
         self.assertTrue(self.k.consume(permit, ENROLL))
         # replayed permit and replayed enrollment nonce/envelope refused
