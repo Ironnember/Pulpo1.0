@@ -30,8 +30,8 @@ class MetrTests(unittest.TestCase):
   self.assertTrue(self.k.verify_audit())
  def test_reconciliation_mismatch_counted(self):
   env=signed_envelope(self.k,LEGIT,self.v,now_ns=NOW,approval_id="a2",nonce="n2")
-  attempts=[]
   for _ in range(2):
-   self.assertEqual("deny",self.k.evaluate_with_approval(CHANGED[0],env).outcome); attempts.append("remove-examples")
-  self.assertEqual(Counter({"remove-examples":2}),Counter(attempts))
+   d=self.k.evaluate_with_approval(CHANGED[0],env); self.assertEqual(("deny","approval_intent_mismatch"),(d.outcome,d.reason)); self.assertIsNone(d.permit)
+  rejected=[r for r in self.k.audit if r["event"]=="approval_rejected" and r["payload"]["reason"]=="approval_intent_mismatch" and r["payload"]["intent_hash"]==self.k.intent_hash(CHANGED[0])]
+  self.assertEqual(2,len(rejected)); self.assertNotEqual(Counter({"remove-examples":1}),Counter({"remove-examples":len(rejected)})); self.assertTrue(self.k.verify_audit())
 if __name__=="__main__": unittest.main()
