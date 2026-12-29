@@ -1,0 +1,10 @@
+# Change record — Evidian FIDO2 enrollment replay (2026-12-24)
+Test-only synthetic, no production code, no FIDO2/WebAuthn protocol, credential, or exploit code.
+1 Failure: CVE-2026-146670 (CERT-FR Dec 23 2026) — FIDO2 credential enrollment, the act creating future authority, executed with no authentication of the registrant; the patch does not remove rogue credentials already enrolled.
+2 Authority unchanged. 3 Test audit/permit/directive state only, denied audit authority_effect=none; no canonical state mutation introduced or exposed beyond the existing kernel test path.
+4 Evidence: permit binds account + authenticated registrant + credential public-key digest + enrollment nonce; exact enrollment consumes once; unauthenticated enrollment, credential-digest swap, account swap, nonce swap, and session swap refused; replayed permit and replayed enrollment nonce/envelope refused; revocation of the enrolled credential (directive model) refuses the later sign-in act at consume and no fresh sign-in is issued; audit verifies.
+5 Boundary: proves kernel behavior for these synthetic acts only; proves nothing about Evidian, FIDO2/WebAuthn, or any deployment, and does not remove or detect any real rogue credential.
+6 Claims: CERT-FR Dec 23 2026 Recorded; mapping Inferred; Unknown: victims/count and the CERT-FR validated-exploitation vs CISA no-exploitation discrepancy, preserved unresolved.
+7 Legacy scan only; no legacy behavior source copied. 8 No relevant historical checkpoint exists for this incident; no historical checkpoint manufactured.
+Eight-pass: Flip credential digest swapped refused; Reverse unauthenticated enrollment before approval no permit; Invert enrollment alone is not sign-in authority after revocation; Inside-Out same account changed registrant/session refused; Darken no authenticated registrant, deny; Lighten exact bound enrollment once; Amplify swaps counted in loop; Negate replayed nonce/permit refused.
+Staging: Austin amended exact flagged revision origin/main 8b23c4d to the local staging route Dec 24 2026 21:34 CST; local staging is labelled as such, not a disposable VM. Do not merge without Austin call.
