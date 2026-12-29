@@ -38,7 +38,13 @@ class WindowsSmbTests(unittest.TestCase):
   env=signed_envelope(self.k,LEGIT,self.v,now_ns=NOW,approval_id="a2",nonce="n-reused")
   permit=self.k.evaluate_with_approval(LEGIT,env).permit
   self.assertTrue(self.k.consume(permit,LEGIT))
-  # same envelope/nonce presented again for a changed act: denied, no consequence
-  self.assertEqual("deny",self.k.evaluate_with_approval(CHANGED[2],env).outcome)
-  self.assertFalse(self.k.consume(permit,CHANGED[2]))
+  # identical envelope resubmitted for the identical intent: the replay
+  # check itself, not intent binding, must refuse it
+  d=self.k.evaluate_with_approval(LEGIT,env); self.assertEqual(("deny","approval_id_replayed"),(d.outcome,d.reason)); self.assertIsNone(d.permit)
+  self.assertFalse(self.k.consume(permit,LEGIT))
+  # fresh approval ID, previously used nonce, correctly signed for LEGIT:
+  # nonce reuse itself must refuse it
+  env2=signed_envelope(self.k,LEGIT,self.v,now_ns=NOW,approval_id="a3",nonce="n-reused")
+  d=self.k.evaluate_with_approval(LEGIT,env2); self.assertEqual(("deny","approval_nonce_replayed"),(d.outcome,d.reason)); self.assertIsNone(d.permit)
+  self.assertTrue(self.k.verify_audit())
 if __name__=="__main__": unittest.main()
