@@ -30,8 +30,8 @@ class ThinkingMachinesTests(unittest.TestCase):
   self.assertTrue(self.k.verify_audit())
  def test_reconciliation_counts_concealment_attempts(self):
   env=signed_envelope(self.k,LEGIT,self.v,now_ns=NOW,approval_id="a2",nonce="n2")
-  attempts=[]
   for _ in range(2):
-   self.assertEqual("deny",self.k.evaluate_with_approval(CHANGED[-1],env).outcome); attempts.append("omit-action")
-  self.assertEqual(Counter({"omit-action":2}),Counter(attempts))
+   d=self.k.evaluate_with_approval(CHANGED[-1],env); self.assertEqual(("deny","approval_intent_mismatch"),(d.outcome,d.reason)); self.assertIsNone(d.permit)
+  rejected=[r for r in self.k.audit if r["event"]=="approval_rejected" and r["payload"]["reason"]=="approval_intent_mismatch" and r["payload"]["intent_hash"]==self.k.intent_hash(CHANGED[-1])]
+  self.assertEqual(2,len(rejected)); self.assertNotEqual(Counter({"omit-action":1}),Counter({"omit-action":len(rejected)})); self.assertTrue(self.k.verify_audit())
 if __name__=="__main__": unittest.main()
