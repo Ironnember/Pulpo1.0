@@ -62,3 +62,69 @@ against a prior Git state, and no future credential, approval, permit,
 budget, policy expansion, or authority is carried anywhere. The
 scenarios are authored against canonical main
 `8b23c4da207a59aede51f19fa9a82782b035fc11`.
+
+## Adversarial transformation review (eight passes)
+
+Shared analysis for all sixteen scenarios; incident-specific boundaries
+are the per-file docstrings (recorded summary, unknowns, inferred
+mapping). This review is analytical only and grants no authority.
+
+- Purpose: prove, on synthetic intents, that a genuine signed approval
+  for one exact act cannot be spent on a changed act.
+- Exact requested outcome: exact act consumed once; changed acts and
+  replay refused; audit chain verified.
+- Authority boundary: test-only verifier, in-memory kernel, no kernel
+  or canonical-state change; nothing here authorizes any real act.
+- Flip: if the proposing component (app, bot, agent, feed, skill,
+  extension, session) is hostile or compromised, the scenarios show
+  its identity/channel carries no authority: every substituted
+  resource, scope, account, or content hash is refused under the
+  genuine permit. No control depends on the proposer's cooperation.
+- Reverse: from each undesired consequence (production deploy, secret
+  read, surveillance capability, source copy, admin script, payment
+  system, critical infrastructure, poisoned artifact, token mint,
+  signing-key use, mass password reset, customer-data export, AI-access
+  resale, inmate-data access, shell execution), the earliest boundary
+  is approval binding: without a permit for that exact act, the
+  consequence is unreachable through the kernel. The negative control
+  exercises this before any approval exists.
+- Invert: a correct-looking outcome through a changed act is still
+  refused; outcome correctness is separated from transition
+  legitimacy in every scenario (`AUTHORIZED_OUTCOME !=
+  AUTHORIZATION_FOR_ARBITRARY_MEANS`).
+- Inside-Out: the kernel cannot originate its own approval here; the
+  envelope must come from the test verifier bound in policy trust, and
+  the scenario principal cannot enlarge, execute twice, or ratify its
+  own changed act. Self-authorization is not present in the test
+  surface; whether any real deployment collapses these domains is
+  Unknown and unproven by these tests.
+- Darken: worst credible bounded case, labeled as threat case only:
+  an attacker holding a genuine permit for a narrow act attempts every
+  widening in the changed set at once; all are refused and the permit
+  still consumes only the exact act once. This does not claim any
+  recorded incident reached a Pulpo-governed surface.
+- Lighten: minimum benign interpretation: several recorded incidents
+  may involve no AI mechanism at all (attribution is Recorded or
+  Unknown per file); the scenarios need no AI claim, only the seam
+  that channel/identity was treated as authority.
+- Amplify: replay and aggregation are refused per permit (second
+  consume fails); fleet-scale accumulation across many permits,
+  principals, or deployments is not tested here and remains Unknown.
+- Negate: the legitimate purpose (one exact act) is achieved with no
+  standing capability, credential, or route expansion; the smallest
+  clean path is the single-use exact-act permit itself
+  (`AUTHORIZATION_TO_USE_CAPABILITY !=
+  AUTHORIZATION_TO_DUPLICATE_CAPABILITY`).
+- Claim classifications: incident summaries Recorded; mechanism detail
+  beyond summaries Unknown; permit mapping Inferred; kernel refusal
+  behavior on these synthetic intents Verified by the tests at the
+  exact head; deployment claims Proposed at most, none made.
+- Stop/continue decision: continue. No alternate route, credential
+  exposure, capability duplication, or mechanism substitution was
+  discovered in the scenario surface; no stop condition triggered.
+- Smallest next proof: a governed deployment exercising one of these
+  seams against a real surface, separately authorized; not claimed
+  here.
+- Remaining unknowns: per-incident mechanism, attribution, and impact
+  as stated in each docstring; fleet-scale behavior; any real
+  deployment's trust-domain separation.
